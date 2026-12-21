@@ -135,7 +135,7 @@ export default function NavigationMode({
           speedSamples.current = [...speedSamples.current, sample].slice(-5);
           const sortedSamples = [...speedSamples.current].sort((a, b) => a - b);
           const filteredSpeed = sortedSamples[Math.floor(sortedSamples.length / 2)];
-          // La vitesse est confirmée sur plusieurs relevés avant d'autoriser le cumul kilométrique.
+          // La vitesse affichée est confirmée sur plusieurs relevés pour éviter les oscillations.
           if (filteredSpeed >= 5) {
             movingFixes.current += 1;
             stoppedFixes.current = 0;
