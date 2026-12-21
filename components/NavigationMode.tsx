@@ -49,6 +49,7 @@ export default function NavigationMode({
   const timerStartedAtRef = useRef<number | null>(null);
   const [timerNow, setTimerNow] = useState(Date.now());
   const [arrivalMessage, setArrivalMessage] = useState("");
+  const [dayFinished, setDayFinished] = useState(false);
 
   useEffect(() => {
     if (!active) return;
@@ -203,6 +204,20 @@ export default function NavigationMode({
     setInsideDeliveryZone(false);
     setStepIndex(0);
     setCompletedAt({});
+    setDayFinished(false);
+  }
+
+  function finishDay() {
+    if (steps.length === 0 || stepIndex < steps.length) return;
+    timerStartedAtRef.current = null;
+    setTimerStartedAt(null);
+    setActive(false);
+    setExpanded(false);
+    setSpeedKmh(null);
+    setLocationStatus("Journée terminée");
+    setMovementStatus("À l’arrêt — journée terminée");
+    setDayFinished(true);
+    onPositionChange(null);
   }
 
   function stopTracking() {
@@ -302,11 +317,44 @@ export default function NavigationMode({
             </button>
           </div>
         </div>
+      ) : steps.length > 0 ? (
+        <div className="tour-finished">
+          <strong>Bravo, toutes les étapes sont validées !</strong>
+          <p>Une fois revenu au dépôt et stationné en sécurité, confirme la fin de journée pour afficher les félicitations.</p>
+          <button type="button" onClick={finishDay} disabled={dayFinished}>
+            Je suis au dépôt et stationné — terminer ma journée
+          </button>
+        </div>
       ) : (
         <div className="tour-finished">
-          <strong>Tournée terminée !</strong>
-          <p>Toutes les étapes ont été validées.</p>
-          <button type="button" onClick={restartTour}>Recommencer la tournée</button>
+          <strong>Aucune étape à afficher</strong>
+          <p>Ajoute une tournée pour commencer le suivi.</p>
+        </div>
+      )}
+
+      {dayFinished && (
+        <div className="day-celebration" role="dialog" aria-modal="true" aria-labelledby="day-celebration-title">
+          <div className="day-confetti" aria-hidden="true">
+            {Array.from({ length: 36 }, (_, index) => (
+              <span
+                key={index}
+                className="day-confetti-piece"
+                style={{
+                  left: `${(index * 37) % 100}%`,
+                  animationDelay: `${(index % 12) * 0.12}s`,
+                  transform: `rotate(${(index * 29) % 360}deg)`,
+                }}
+              />
+            ))}
+          </div>
+          <div className="day-celebration-content">
+            <span className="day-celebration-emoji" aria-hidden="true">🏁 🎉 🏆</span>
+            <p className="day-celebration-kicker">MISSION ACCOMPLIE</p>
+            <h3 id="day-celebration-title">Journée terminée !</h3>
+            <p>Bravo pour cette tournée. Toutes les étapes ont été réalisées et le camion est de retour au dépôt.</p>
+            <strong className="day-thanks">Merci pour cette journée de travail !</strong>
+            <button type="button" onClick={restartTour}>Préparer une nouvelle tournée</button>
+          </div>
         </div>
       )}
 
