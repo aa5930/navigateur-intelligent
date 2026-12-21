@@ -198,3 +198,22 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .delivery-countdown>span{font-size:10px;color:var(--muted)}
 .delivery-countdown-track{width:100%;height:6px;border-radius:9px;overflow:hidden;background:#293b4e}
 .delivery-countdown-track span{display:block;height:100%;background:var(--accent);transition:width 1s linear}
+
+
+/* Célébration de fin de journée après confirmation du retour au dépôt */
+.day-celebration{position:fixed;inset:0;z-index:10020;display:grid;place-items:center;overflow:hidden;padding:24px;background:rgba(5,13,24,.96);isolation:isolate}
+.day-celebration-content{position:relative;z-index:2;width:min(100%,440px);padding:30px 24px;text-align:center;border:1px solid rgba(168,240,120,.35);border-radius:24px;background:linear-gradient(145deg,#18334a,#102238);box-shadow:0 20px 70px rgba(0,0,0,.4);animation:day-celebration-pop .55s cubic-bezier(.2,.8,.2,1) both}
+.day-celebration-emoji{display:block;font-size:42px;letter-spacing:7px;margin-bottom:12px}
+.day-celebration-kicker{font-size:10px;font-weight:900;letter-spacing:2.5px;color:#a8f078}
+.day-celebration-content h3{margin:9px 0 12px;font:800 clamp(30px,8vw,42px)/1.05 Manrope,sans-serif;color:#fff;letter-spacing:-1.5px}
+.day-celebration-content>p:not(.day-celebration-kicker){font-size:14px;line-height:1.65;color:#c5d3e0}
+.day-thanks{display:block;margin:18px 0;color:#a8f078;font-size:14px}
+.day-celebration-content button{width:100%;margin-top:8px;padding:14px;border:0;border-radius:11px;background:#a8f078;color:#132331;font-weight:900;font-size:13px;cursor:pointer}
+.day-confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.day-confetti-piece{position:absolute;top:-24px;width:10px;height:17px;border-radius:2px;background:#a8f078;animation:day-confetti-fall 3.8s linear infinite}
+.day-confetti-piece:nth-child(3n){background:#70c8ff;width:8px;height:13px}
+.day-confetti-piece:nth-child(3n + 1){background:#ffca72;width:11px;height:9px;border-radius:50%}
+.day-confetti-piece:nth-child(4n){background:#ff8fab;width:7px;height:16px}
+@keyframes day-confetti-fall{0%{top:-24px;opacity:0}10%{opacity:1}100%{top:110%;opacity:.9;transform:rotate(720deg) translateX(35px)}}
+@keyframes day-celebration-pop{0%{opacity:0;transform:translateY(18px) scale(.92)}100%{opacity:1;transform:translateY(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){.day-confetti-piece{animation:none;top:15%}.day-celebration-content{animation:none}}
