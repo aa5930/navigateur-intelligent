@@ -49,6 +49,11 @@ export default function NavigationMode({
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [insideDeliveryZone, setInsideDeliveryZone] = useState(false);
   const [dayFinished, setDayFinished] = useState(false);
+  const [showTimerTest, setShowTimerTest] = useState(false);
+  const [simulatedMovement, setSimulatedMovement] = useState<"moving" | "stopped">("moving");
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [timerSource, setTimerSource] = useState<"gps" | "simulation" | null>(null);
+  const [timerReady, setTimerReady] = useState(false);
 
   useEffect(() => {
     if (!active) return;
@@ -193,6 +198,60 @@ export default function NavigationMode({
     setInsideDeliveryZone(distance <= radius);
   }, [position, currentDeliveryMarker, currentStep?.kind, gpsAccuracy]);
 
+  // Chronomètre indicatif : il démarre après détection d'un arrêt dans la zone.
+  // Il ne valide jamais une étape et ne fait jamais avancer la tournée.
+  useEffect(() => {
+    if (showTimerTest) return;
+    const stoppedAtStep = active && insideDeliveryZone && movementStatus === "À l’arrêt";
+    if (stoppedAtStep) {
+      if (timerSource !== "simulation" && timerSource !== "gps") {
+        setTimerSource("gps");
+        setTimerSeconds(300);
+        setTimerReady(false);
+      }
+    } else if (timerSource === "gps") {
+      setTimerSource(null);
+      setTimerSeconds(0);
+      setTimerReady(false);
+    }
+  }, [active, insideDeliveryZone, movementStatus, showTimerTest, timerSource]);
+
+  useEffect(() => {
+    if (!timerSource || timerSeconds <= 0) return;
+    const timeout = window.setTimeout(() => {
+      setTimerSeconds((seconds) => {
+        if (seconds <= 1) {
+          setTimerReady(true);
+          return 0;
+        }
+        return seconds - 1;
+      });
+    }, 1000);
+    return () => window.clearTimeout(timeout);
+  }, [timerSource, timerSeconds]);
+
+  function startSimulationStop() {
+    setShowTimerTest(true);
+    setSimulatedMovement("stopped");
+    setTimerSource("simulation");
+    setTimerSeconds(300);
+    setTimerReady(false);
+  }
+
+  function simulateMovement() {
+    setSimulatedMovement("moving");
+    setTimerSource(null);
+    setTimerSeconds(0);
+    setTimerReady(false);
+  }
+
+  function resetTimerSimulation() {
+    setSimulatedMovement("moving");
+    setTimerSource(null);
+    setTimerSeconds(0);
+    setTimerReady(false);
+  }
+
   const mapsUrl =
     currentStep && position
       ? "https://www.google.com/maps/dir/?api=1&origin=" +
@@ -272,6 +331,34 @@ export default function NavigationMode({
 
       {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} followCurrentPosition /></div>}
 
+      <div className="timer-test-panel">
+        <div className="timer-test-heading">
+          <strong>Test du chronomètre (simulation)</strong>
+          <button type="button" onClick={() => { setShowTimerTest((value) => !value); resetTimerSimulation(); }}>
+            {showTimerTest ? "Masquer le test" : "Ouvrir le test"}
+          </button>
+        </div>
+        {showTimerTest && (
+          <div className="timer-test-content">
+            <p>Simulation indépendante du GPS réel : teste le camion à l'arrêt puis son redémarrage, sans déplacer le véhicule.</p>
+            <div className="timer-test-status">
+              <span>Camion simulé</span>
+              <strong>{simulatedMovement === "moving" ? "En déplacement" : "À l'arrêt"}</strong>
+            </div>
+            <div className="timer-countdown" aria-live="polite">
+              <span>{timerReady ? "5 minutes écoulées" : timerSource === "simulation" ? "Compte à rebours en cours" : "En attente d'un arrêt simulé"}</span>
+              <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
+            </div>
+            <div className="timer-test-actions">
+              <button type="button" onClick={simulateMovement}>Simuler le redémarrage (annuler)</button>
+              <button type="button" onClick={startSimulationStop}>Simuler un arrêt (5 min)</button>
+              <button type="button" onClick={() => { setTimerSeconds((seconds) => Math.max(0, seconds - 60)); if (timerSeconds <= 60 && timerSource === "simulation") setTimerReady(true); }} disabled={timerSource !== "simulation" || timerReady}>Avancer de 1 minute</button>
+              <button type="button" onClick={resetTimerSimulation}>Réinitialiser</button>
+            </div>
+            {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées : le test est terminé. Aucune étape réelle n'a été validée.</p>}
+          </div>
+        )}
+      </div>
       <div className="gps-dashboard" aria-live="polite">
         <div className="gps-speed">
           <span>VITESSE GPS</span>
@@ -379,7 +466,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité des étapes est une indication GPS approximative : elle ne valide jamais une étape automatiquement. Les étapes se valident manuellement, uniquement lorsque le camion est stationné en sécurité. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Le chronomètre se remet à zéro si le déplacement est détecté, mais ne valide jamais une étape et ne fait pas avancer la tournée. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
