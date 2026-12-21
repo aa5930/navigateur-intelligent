@@ -251,8 +251,10 @@ export default function Home() {
     return () => window.clearInterval(interval);
   }, []);
 
-  const navigationSteps = useMemo(() => {
-    const base = tourSteps.length ? tourSteps : stops.map((stop, index) => ({ id: stop.id || String(index), kind: "Étape", place: stop.name }));
+  const navigationSteps = useMemo<TourStep[]>(() => {
+    const base: TourStep[] = tourSteps.length
+      ? tourSteps
+      : stops.map((stop, index): TourStep => ({ id: stop.id || String(index), kind: "Étape", place: stop.name }));
     if (!base.length || base[base.length - 1].kind === "Retour au dépôt") return base;
     return [...base, { id: "return-depot", kind: "Retour au dépôt", place: DEPOT_ADDRESS }];
   }, [tourSteps, stops]);
