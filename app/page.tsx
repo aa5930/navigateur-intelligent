@@ -32,9 +32,49 @@ function normalizePlace(value: string): string {
 }
 
 function loadingSiteFromLine(line: string): string | null {
-  if (/\b(?:CBS|Limont[\s-]*Fontaine)\b|carrière de limont[\s-]*fontaine/i.test(line)) return "Carrière de Limont-Fontaine";
-  if (/\bDompierre\b|carrière de dompierre/i.test(line)) return "Carrière de Dompierre";
-  return null;
+  const sites: [RegExp, string][] = [
+    [/\b(?:CBS|Carri[eè]res? du Bassin de la Sambre|Limont[\s-]*Fontaine)\b/i, "Carrière de Limont-Fontaine"],
+    [/\bDompierre\b|carri[eè]re de dompierre/i, "Carrière de Dompierre"],
+    [/\bBocahut\b.*\bHaut[ -]?Lieu\b|\bHaut[ -]?Lieu\b/i, "Bocahut — Haut-Lieu (59440)"],
+    [/\bBocahut\b.*\bGlageon\b|\bGlageon\b/i, "Bocahut — Glageon (59132)"],
+    [/\bSECAB\b|\bBellignies\b|\bBettrechies\b/i, "SECAB — Bellignies (59570)"],
+    [/\bCarri[eè]res? d['’]Houdain\b|\bHoudain[ -]lez[ -]Bavay\b/i, "Carrières d’Houdain — Houdain-lez-Bavay (59570)"],
+    [/\bCCM\b|Comptoir des Calcaires et Mat[eé]riaux|\bWallers[ -]en[ -]Fagne\b/i, "CCM — Wallers-en-Fagne (59132)"],
+    [/\bDhainaut\b|\bFlines[ -]lez[ -]Raches\b|Sabli[eè]res des Hauts[ -]de[ -]France/i, "Sablières des Hauts-de-France — Flines-lez-Raches (59148)"],
+    [/\bPluchart\b|\bWallers\b/i, "Carrière Pluchart — Wallers (59135)"],
+    [/\bSTB\b.*\bCr[eè]vec[oœ]ur|\bCr[eè]vec[oœ]ur[ -]sur[ -]l['’]Escaut\b/i, "STB Matériaux — Crèvecœur-sur-l’Escaut (59258)"],
+    [/\bCarri[eè]re du Boulonnais\b|\bFerques\b/i, "Carrière du Boulonnais — Ferques (62250)"],
+    [/\bVall[eé]e Heureuse\b|\bRinxent\b/i, "Carrière de la Vallée Heureuse — Rinxent (62720)"],
+    [/\bSchistes Calibr[eé]s? de l['’]Artois\b|\bSCA\b|\bLoos[ -]en[ -]Gohelle\b/i, "Schistes Calibrés de l’Artois — Loos-en-Gohelle (62750)"],
+    [/\bSTB Mat[eé]riaux\b|\bEvin[ -]Malmaison\b/i, "STB Matériaux — Évin-Malmaison (62141)"],
+    [/\bMat[eé]riaux Enrob[eé]s du Nord\b|\bAnnay\b/i, "Matériaux Enrobés du Nord — Annay (62880)"],
+    [/\bL\.E\.M\b|\bEnrob[eé]s de Marquise\b|\bMarquise\b/i, "Les Enrobés de Marquise — Marquise (62250)"],
+    [/\bHourdel\b|\bCayeux[ -]sur[ -]Mer\b/i, "Carrière du Hourdel — Cayeux-sur-Mer (80410)"],
+    [/\bEurarco\b|\bCrotoy\b/i, "Eurarco — Le Crotoy (80550)"],
+    [/\bLihons\b|\bCarri[eè]re de Lihons\b/i, "Carrière de Lihons — Lihons (80320)"],
+    [/\bPicardie Enrob[eé]s\b|\bPuzeaux\b/i, "Picardie Enrobés — Puzeaux (80240)"],
+    [/\bEQIOM\b.*\bPresles[ -]et[ -]Boves\b|\bPresles[ -]et[ -]Boves\b/i, "EQIOM — Presles-et-Boves (02370)"],
+    [/\bEQIOM\b.*\bSoupir\b|\bSoupir\b/i, "EQIOM — Soupir (02160)"],
+    [/\bSIBELCO\b.*\bMontgru|\bMontgru[ -]Saint[ -]Hilaire\b/i, "Sibelco — Montgru-Saint-Hilaire (02210)"],
+    [/\bSAMIN\b.*\bRozet|\bRozet[ -]Saint[ -]Albin\b/i, "SAMIN — Rozet-Saint-Albin (02210)"],
+    [/\bAisne Enrob[eé]s\b|\bTergnier\b/i, "Aisne Enrobés — Tergnier (02700)"],
+    [/\bCarri[eè]re du Soissonnais\b|\bBernoy[ -]le[ -]Ch[aâ]teau\b/i, "Carrière du Soissonnais — Bernoy-le-Château (02200)"],
+    [/\bTillet\b|\bCires[ -]l[eè]s[ -]Mello\b/i, "Carrière du Tillet — Cires-lès-Mello (60660)"],
+    [/\bG\.E\.D\.O\.?\b|\bLongueil[ -]Sainte[ -]Marie\b/i, "G.E.D.O. — Longueil-Sainte-Marie (60126)"],
+    [/\bSAMIN\b.*\bVillers|\bVillers[ -]Saint[ -]Frambourg\b/i, "SAMIN — Villers-Saint-Frambourg-Ognon (60810)"],
+    [/\bSTB Mat[eé]riaux\b.*\bLille\b|\bLille Port Fluvial\b/i, "STB Matériaux — Lille Port Fluvial (59000)"],
+    [/\bBdN Mat[eé]riaux\b|\bPort Fluvial de Lille\b/i, "BdN Matériaux — Lille Port Fluvial (59000)"],
+    [/\bBaudelet Mat[eé]riaux\b|\bHaubourdin\b/i, "Baudelet Matériaux — Haubourdin (59320)"],
+    [/\bRECYNOR\b|\bEmmerin\b/i, "RECYNOR — Emmerin (59320)"],
+    [/\bRecyclage de Mat[eé]riaux du Nord\b|\bFretin\b/i, "Recyclage de Matériaux du Nord — Fretin (59273)"],
+    [/\bMVS\b|\bMat[eé]riaux du Val de Scarpe\b|\bCorbehem\b/i, "MVS — Corbehem (62112)"],
+    [/\bFlandres Enrob[eé]s\b|\bLoos\b/i, "Flandres Enrobés — Loos (59120)"],
+    [/\bSLME\b|\bSantes\b/i, "SLME — Santes (59211)"],
+    [/\bAsphaltex Nord\b|\bDunkerque\b/i, "Asphaltex Nord — Dunkerque (59140)"],
+    [/\bEQIOM\b.*\bDunkerque\b|\bDunkerque Port\b/i, "EQIOM — Port de Dunkerque (59140)"],
+    [/\bDompierre\b|carri[eè]re de dompierre/i, "Carrière de Dompierre"],
+  ];
+  return sites.find(([pattern]) => pattern.test(line))?.[1] ?? null;
 }
 
 function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
