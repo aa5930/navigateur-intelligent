@@ -104,6 +104,20 @@ export default function RouteMap({
         </div>
         {trafficPublicationTime && <span className="map-traffic-time">Données : {new Date(trafficPublicationTime).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>}
         <a className="map-traffic-link" href="https://www.google.com/maps/@?api=1&map_action=map&basemap=roadmap&layer=traffic" target="_blank" rel="noreferrer">Voir la carte du trafic ↗</a>
+        <button
+          type="button"
+          className="map-center-truck"
+          disabled={!currentPosition}
+          onClick={() => {
+            if (mapRef.current && currentPosition) {
+              mapRef.current.setView(
+                [currentPosition.latitude, currentPosition.longitude],
+                16,
+                { animate: true }
+              );
+            }
+          }}
+        >{currentPosition ? "Centrer sur le camion" : "Camion non localisé"}</button>
         <button type="button" className="map-recenter" onClick={() => {
           if (mapRef.current && routeBoundsRef.current) {
             mapRef.current.fitBounds(routeBoundsRef.current, { padding: [28, 28] });
