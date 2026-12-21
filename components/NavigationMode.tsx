@@ -96,9 +96,8 @@ export default function NavigationMode({
             if (travelledMeters >= noiseThreshold) {
               const calculated = (travelledMeters / elapsedSeconds) * 3.6;
               if (calculated <= 160) measuredSpeed = calculated;
-            } else if (travelledMeters <= Math.max(5, accuracy * 0.35)) {
-              // Plusieurs positions quasi identiques permettent de confirmer l'arrêt
-              // sans transformer la dérive GPS en vitesse.
+            } else if (travelledMeters < noiseThreshold) {
+              // Un déplacement inférieur au bruit attendu du GPS est traité comme nul.
               measuredSpeed = 0;
             }
           }
@@ -148,11 +147,17 @@ export default function NavigationMode({
             stoppedFixes.current = 0;
           }
 
-          const displaySpeed = filteredSpeed <= 2.5 ? 0 : filteredSpeed;
-          setSpeedKmh(displaySpeed);
-          if (movingFixes.current >= 2) setMovementStatus("En déplacement");
-          else if (stoppedFixes.current >= 3) setMovementStatus("À l’arrêt");
-          else if (filteredSpeed > 2.5) setMovementStatus("Mouvement possible — confirmation GPS");
+          // Hystérésis d'affichage : ne pas faire osciller l'écran entre 0 et 6 km/h
+          // sur un relevé isolé. On ne change la valeur qu'après confirmation.
+          if (movingFixes.current >= 2) {
+            setSpeedKmh(filteredSpeed);
+            setMovementStatus("En déplacement");
+          } else if (stoppedFixes.current >= 3) {
+            setSpeedKmh(0);
+            setMovementStatus("À l’arrêt");
+          } else if (speedKmh === null) {
+            setMovementStatus("Mesure GPS en cours de stabilisation");
+          }
           setLocationStatus("GPS actualisé · précision ±" + Math.round(accuracy) + " m");
         } else {
           speedSamples.current = [];
