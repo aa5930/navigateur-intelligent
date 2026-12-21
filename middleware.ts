@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 
 // Fermeture temporaire volontaire pendant les vérifications et modifications.
 // Ce verrou sera retiré uniquement après les tests et la validation de production.
-const MAINTENANCE_MODE = true;
+const MAINTENANCE_MODE = process.env.SITE_MAINTENANCE_MODE !== "false";
 
 export function middleware(_request: NextRequest) {
   if (!MAINTENANCE_MODE) return NextResponse.next();
