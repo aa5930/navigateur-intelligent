@@ -6,14 +6,14 @@ type InputStop = { kind?: string; place: string };
 const DEPOT = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
 const geocodeCacheGlobal = new Map<string, [number, number]>();
-let nominatimQueue: Promise<unknown> = Promise.resolve();
+let nominatimQueue: Promise<void> = Promise.resolve();
 let lastNominatimRequestAt = 0;
 
 async function searchNominatim(query: string) {
   const cached = geocodeCacheGlobal.get(query.toLowerCase());
   if (cached) return { lon: String(cached[0]), lat: String(cached[1]) };
 
-  const task = nominatimQueue.then(async () => {
+  const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string } | null> => {
     const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
     let response: Response | null = null;
