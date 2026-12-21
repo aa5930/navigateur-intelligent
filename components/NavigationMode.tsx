@@ -1,9 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type TourStep = { id: string; kind: string; place: string };
 type Position = { latitude: number; longitude: number };
+
+function distanceMeters(a: Position, b: Position) {
+  const rad = (value: number) => (value * Math.PI) / 180;
+  const dLat = rad(b.latitude - a.latitude);
+  const dLon = rad(b.longitude - a.longitude);
+  const lat1 = rad(a.latitude);
+  const lat2 = rad(b.latitude);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
 
 export default function NavigationMode({
   steps,
@@ -14,9 +26,13 @@ export default function NavigationMode({
 }) {
   const [active, setActive] = useState(false);
   const [position, setPosition] = useState<Position | null>(null);
+  const [speedKmh, setSpeedKmh] = useState<number | null>(null);
+  const [movementStatus, setMovementStatus] = useState("À l’arrêt ou en attente du GPS");
   const [stepIndex, setStepIndex] = useState(0);
   const [error, setError] = useState("");
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
+  const previousFix = useRef<{ position: Position; timestamp: number } | null>(null);
+  const movingFixes = useRef(0);
 
   useEffect(() => {
     if (!active) return;
@@ -36,6 +52,32 @@ export default function NavigationMode({
         };
         setPosition(next);
         onPositionChange(next);
+
+        const gpsSpeed = result.coords.speed;
+        let measuredSpeed = typeof gpsSpeed === "number" && Number.isFinite(gpsSpeed)
+          ? gpsSpeed * 3.6
+          : null;
+
+        if (measuredSpeed === null && previousFix.current) {
+          const elapsed = (result.timestamp - previousFix.current.timestamp) / 1000;
+          if (elapsed > 0.5 && elapsed < 30) {
+            measuredSpeed = (distanceMeters(previousFix.current.position, next) / elapsed) * 3.6;
+          }
+        }
+        previousFix.current = { position: next, timestamp: result.timestamp };
+
+        if (measuredSpeed !== null && result.coords.accuracy <= 50) {
+          const safeSpeed = Math.max(0, Math.min(250, measuredSpeed));
+          setSpeedKmh(safeSpeed);
+          if (safeSpeed >= 8) movingFixes.current += 1;
+          else movingFixes.current = 0;
+          setMovementStatus(movingFixes.current >= 2 ? "En déplacement" : safeSpeed >= 3 ? "Mouvement détecté" : "À l’arrêt");
+        } else {
+          setSpeedKmh(null);
+          movingFixes.current = 0;
+          setMovementStatus("Déplacement non déterminé — signal GPS imprécis");
+        }
+
         setLocationStatus("Position GPS actualisée");
         setError("");
       },
@@ -49,7 +91,7 @@ export default function NavigationMode({
         setError(message);
         setLocationStatus("GPS indisponible");
       },
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 },
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 },
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
@@ -68,6 +110,10 @@ export default function NavigationMode({
   function stopTracking() {
     setActive(false);
     setLocationStatus("Suivi GPS arrêté");
+    setMovementStatus("Suivi arrêté");
+    setSpeedKmh(null);
+    previousFix.current = null;
+    movingFixes.current = 0;
     onPositionChange(null);
   }
 
@@ -89,7 +135,18 @@ export default function NavigationMode({
         <button type="button" className="navigation-stop" onClick={stopTracking}>Arrêter le suivi GPS</button>
       )}
 
-      <p className="gps-status">{locationStatus}</p>
+      <div className="gps-dashboard" aria-live="polite">
+        <div className="gps-speed">
+          <span>VITESSE GPS</span>
+          <strong>{speedKmh === null ? "—" : Math.round(speedKmh)}</strong>
+          <small>km/h</small>
+        </div>
+        <div className="gps-motion">
+          <span>ÉTAT DU DÉPLACEMENT</span>
+          <strong>{movementStatus}</strong>
+          <small>{locationStatus}</small>
+        </div>
+      </div>
       {position && (
         <p className="gps-coordinates">
           Position : {position.latitude.toFixed(5)}, {position.longitude.toFixed(5)}
@@ -113,21 +170,26 @@ export default function NavigationMode({
             ) : (
               <span className="navigation-hint">Démarre le GPS pour lancer le guidage vers cette étape.</span>
             )}
-            <button type="button" className="complete-step" onClick={() => setStepIndex((index) => Math.min(index + 1, steps.length))}>
-              Valider cette étape
+            <button
+              type="button"
+              className="complete-step"
+              aria-label={`Valider l’étape ${stepIndex + 1} : ${currentStep.kind} ${currentStep.place}`}
+              onClick={() => setStepIndex((index) => Math.min(index + 1, steps.length))}
+            >
+              Valider cette étape et passer à la suivante
             </button>
           </div>
         </div>
       ) : (
         <div className="tour-finished">
-          <strong> Tournée terminée !</strong>
+          <strong>Tournée terminée !</strong>
           <p>Toutes les étapes ont été validées.</p>
           <button type="button" onClick={() => setStepIndex(0)}>Recommencer la tournée</button>
         </div>
       )}
 
       <p className="navigation-disclaimer">
-        Le GPS suit ta position lorsque cette page reste ouverte. Le guidage vocal et les changements d’itinéraire sont assurés par Google Maps. La validation des étapes reste manuelle.
+        La vitesse est estimée par GPS et peut être imprécise ou indisponible. Le statut indique un déplacement du téléphone, pas la conduite du véhicule. Le GPS fonctionne lorsque cette page reste ouverte. Le guidage vocal est assuré par Google Maps. Valide les étapes uniquement à l’arrêt ou par un passager.
       </p>
     </section>
   );
