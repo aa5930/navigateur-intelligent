@@ -89,7 +89,7 @@ export default function NavigationMode({
         const insideZone = Boolean(
           matchingMarker &&
           accuracy <= 100 &&
-          distanceMeters(next, { latitude: matchingMarker.coordinate[1], longitude: matchingMarker.coordinate[0] }) <= 10000
+          distanceMeters(next, { latitude: matchingMarker.coordinate[1], longitude: matchingMarker.coordinate[0] }) <= (step?.kind === "Retour au dépôt" ? 500 : 10000)
         );
         setInsideDeliveryZone(insideZone);
         if (!insideZone && timerStartedAtRef.current !== null) {
@@ -154,8 +154,9 @@ export default function NavigationMode({
     const markerPlace = normalizePlace(marker.name);
     return Boolean(markerPlace && wantedCurrentPlace && (markerPlace === wantedCurrentPlace || markerPlace.includes(wantedCurrentPlace) || wantedCurrentPlace.includes(markerPlace)));
   }) : undefined;
+  const isDepotStep = currentStep?.kind === "Retour au dépôt";
   const deliveryZone = currentDeliveryMarker
-    ? { center: currentDeliveryMarker.coordinate, radiusMeters: 10000 }
+    ? { center: currentDeliveryMarker.coordinate, radiusMeters: isDepotStep ? 500 : 10000 }
     : null;
   const remainingSeconds = timerStartedAt === null
     ? 300
@@ -284,8 +285,8 @@ export default function NavigationMode({
       {error && <p className="route-error">{error}</p>}
       {currentStep && (
         <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
-          <strong>{insideDeliveryZone ? "Zone de livraison détectée" : "En approche de la livraison"}</strong>
-          <span>{deliveryZone ? "Rayon de 10 km autour de " + currentStep.place : "Repère cartographique de cette ville indisponible."}</span>
+          <strong>{insideDeliveryZone ? (isDepotStep ? "Zone du dépôt détectée" : "Zone de livraison détectée") : (isDepotStep ? "En approche du dépôt" : "En approche de la livraison")}</strong>
+          <span>{deliveryZone ? (isDepotStep ? "Rayon de 500 m autour du dépôt" : "Rayon de 10 km autour de " + currentStep.place) : "Repère cartographique indisponible."}</span>
           {timerStartedAt !== null ? (
             <div className="delivery-countdown" aria-live="polite">
               <strong>{String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:{String(remainingSeconds % 60).padStart(2, "0")}</strong>
@@ -294,10 +295,10 @@ export default function NavigationMode({
             </div>
           ) : (
             <button type="button" className="delivery-timer-button" onClick={startDeliveryTimer} disabled={!insideDeliveryZone || movementStatus !== "À l’arrêt"}>
-              {insideDeliveryZone ? (movementStatus === "À l’arrêt" ? "Démarrer les 5 minutes (camion stationné)" : "En attente de l’arrêt du camion") : "En attente de l’entrée dans la zone"}
+              {insideDeliveryZone ? (movementStatus === "À l’arrêt" ? (isDepotStep ? "Démarrer les 5 minutes au dépôt (stationné)" : "Démarrer les 5 minutes (camion stationné)") : "En attente de l’arrêt du camion") : (isDepotStep ? "En attente de l’arrivée au dépôt" : "En attente de l’entrée dans la zone")}
             </button>
           )}
-          <small>Zone approximative : le centre de la ville est utilisé, pas l’adresse exacte du site de livraison. Confirmation à démarrer uniquement une fois stationné en sécurité.</small>
+          <small>{isDepotStep ? "Zone GPS indicative de 500 m autour de l’adresse du dépôt. Le chronomètre doit être lancé manuellement uniquement une fois le camion stationné en sécurité." : "Zone approximative : le centre de la ville est utilisé, pas l’adresse exacte du site de livraison. Confirmation à démarrer uniquement une fois stationné en sécurité."}</small>
         </div>
       )}
       {arrivalMessage && <p className="navigation-hint" aria-live="polite">{arrivalMessage}</p>}
