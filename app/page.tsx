@@ -4,19 +4,34 @@ import { ChangeEvent, useMemo, useState } from "react";
 import Tesseract from "tesseract.js";
 
 type Stop = { id: string; name: string };
+type ParsedPlan = { day: string; departure: string; origin: string; missions: string[] };
 
-function extractCandidates(text: string): string[] {
-  const cleaned = text
-    .replace(/[•·|]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const lines = text.split(/\n|[,;•]/).map((line) => line.trim()).filter(Boolean);
+function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
+  const lines = text.split(/\n|\r/).map((line) => line.trim()).filter(Boolean);
+  const dayMatch = text.match(/\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/i);
+  const timeMatch = text.match(/\b(?:départ\s*)?(\d{1,2})\s*[hH](\d{2})?\b/i);
+  const missions = lines.map((line) => line.replace(/^[-•·\s]+/, "").replace(/[()]/g, "").trim()).filter((line) => /BHS|CBS|livraison|préchargement|prechargement|->|→/i.test(line));
+  const destinations = lines.flatMap((line) => {
+    const match = line.match(/\bBHS\s+(.+?)\s*$/i);
+    if (!match) return [];
+    const city = match[1].replace(/[().,;]+$/g, "").trim();
+    return city ? [city] : [];
+  });
+  const originMatch = text.match(/\bCBS\b/i);
+  const plan: ParsedPlan = {
+    day: dayMatch ? dayMatch[1].charAt(0).toUpperCase() + dayMatch[1].slice(1).toLowerCase() : "",
+    departure: timeMatch ? `${timeMatch[1]}h${timeMatch[2] || ""}` : "",
+    origin: originMatch ? "CBS" : "",
+    missions,
+  };
+  if (destinations.length) return { destinations, plan };
   const candidates = lines.flatMap((line) => {
     const matches = line.match(/\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+(?:[ -][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+){0,2}\b/g);
     return matches ?? [];
   });
   const unique = [...new Set(candidates.map((item) => item.replace(/\s+/g, " ").trim()))];
-  return unique.filter((item) => item.length > 2 && !/^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche|Janvier|Février|Mars|Avril|Mai|Juin|Juillet|Août|Septembre|Octobre|Novembre|Décembre)$/i.test(item));
+  const fallback = unique.filter((item) => item.length > 2 && !/^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche|Janvier|Février|Mars|Avril|Mai|Juin|Juillet|Août|Septembre|Octobre|Novembre|Décembre)$/i.test(item));
+  return { destinations: fallback, plan };
 }
 
 export default function Home() {
@@ -28,6 +43,7 @@ export default function Home() {
   const [message, setMessage] = useState("");
   const [fileName, setFileName] = useState("");
   const [start, setStart] = useState("");
+  const [plan, setPlan] = useState<ParsedPlan | null>(null);
 
   const mapsUrl = useMemo(() => {
     if (stops.length < 2) return "";
@@ -52,10 +68,12 @@ export default function Home() {
       });
       const text = result.data.text;
       setRawText(text);
-      const found = extractCandidates(text);
+      const parsed = parsePlan(text);
+      const found = parsed.destinations;
+      setPlan(parsed.plan);
       if (found.length) {
         setStops(found.map((name, index) => ({ id: `${Date.now()}-${index}`, name })));
-        setMessage(`${found.length} nom(s) repéré(s). Vérifie bien les villes avant de lancer le trajet.`);
+        setMessage(`${found.length} destination(s) repérée(s), dans l’ordre du document. Vérifie les noms avant de lancer le trajet.`);
       } else {
         setMessage("Je n’ai pas identifié de nom de ville avec certitude. Tu peux les ajouter manuellement.");
       }
@@ -126,6 +144,7 @@ export default function Home() {
       <section className="panel">
         <div className="section-heading"><div><span className="step">02</span><h2>Vérifier les villes</h2></div><span className="count">{stops.length} étape{stops.length > 1 ? "s" : ""}</span></div>
         <p className="section-description">L’ordre est modifiable. Corrige les noms si la photo a été mal lue.</p>
+        {plan && (plan.day || plan.departure || plan.origin || plan.missions.length > 0) && <div className="notice"><strong>Résumé de la tournée</strong><p>{[plan.day && `Jour : ${plan.day}`, plan.departure && `Départ : ${plan.departure}`, plan.origin && `Site de chargement : ${plan.origin}`].filter(Boolean).join(" · ")}</p>{plan.missions.length > 0 && <ul>{plan.missions.map((mission, index) => <li key={`${index}-${mission}`}>{mission}</li>)}</ul>}</div>}
         {stops.length === 0 ? <div className="empty-state"><span className="empty-icon">⌖</span><span>Les villes détectées apparaîtront ici.</span></div> : <ol className="stop-list">
           {stops.map((stop, index) => <li className="stop-row" key={stop.id}>
             <span className="stop-number">{index + 1}</span>
