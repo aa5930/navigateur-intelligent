@@ -37,8 +37,6 @@ create table if not exists public.activity_events (
 
 create index if not exists tours_user_created_idx on public.tours (user_id, created_at desc);
 create index if not exists tour_stops_tour_position_idx on public.tour_stops (tour_id, position);
-create index if not exists tour_stops_tour_user_idx on public.tour_stops (tour_id, user_id);
-create index if not exists tour_stops_user_idx on public.tour_stops (user_id);
 create index if not exists activity_events_user_created_idx on public.activity_events (user_id, created_at desc);
 
 alter table public.tours enable row level security;
@@ -74,15 +72,3 @@ grant select, insert, update, delete on public.tours to authenticated;
 grant select, insert, update, delete on public.tour_stops to authenticated;
 grant select, insert on public.activity_events to authenticated;
 
-create or replace function public.set_tours_updated_at()
-returns trigger language plpgsql set search_path = ''
-as $$
-begin
-  new.updated_at = now();
-  return new;
-end;
-$$;
-
-create trigger set_tours_updated_at
-before update on public.tours
-for each row execute function public.set_tours_updated_at();
