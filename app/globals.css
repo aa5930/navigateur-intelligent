@@ -91,3 +91,29 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .route-error{color:#ffaaaa}
 .maps-button{margin-top:13px}
 @media(max-width:520px){.route-map{height:290px}.route-summary strong{font-size:17px}}
+
+
+/* Mode GPS et suivi de tournée */
+.navigation-card{margin-top:16px;padding:16px;background:#0d1a2a;border:1px solid rgba(168,240,120,.2);border-radius:14px}
+.navigation-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.navigation-heading h3{font:700 15px Manrope;margin:5px 0 0}
+.navigation-kicker{font-size:9px;font-weight:700;letter-spacing:1.4px;color:var(--accent)}
+.gps-state{font-size:9px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:6px 9px}
+.gps-on{color:var(--accent);border-color:rgba(168,240,120,.35)}
+.navigation-start{width:100%;border:0;cursor:pointer}
+.navigation-start:disabled{opacity:.4;cursor:default}
+.navigation-stop{width:100%;border:1px solid rgba(255,150,150,.35);background:rgba(255,120,120,.08);color:#ffb1b1;padding:13px;border-radius:10px;font-weight:700;cursor:pointer}
+.gps-status,.gps-coordinates{font-size:10px;color:var(--muted);margin:9px 0 0}
+.next-step-card{margin-top:14px;padding:14px;background:#14263a;border:1px solid var(--line);border-radius:12px}
+.next-step-top{display:flex;justify-content:space-between;color:var(--accent);font-size:9px;font-weight:700;letter-spacing:1px}
+.next-step-card>strong{display:block;font:700 16px Manrope;margin:10px 0 12px}
+.navigation-progress{height:5px;background:#293b4e;border-radius:8px;overflow:hidden}
+.navigation-progress span{display:block;height:100%;background:var(--accent);transition:width .2s}
+.navigation-actions{display:flex;flex-direction:column;gap:9px;margin-top:13px}
+.navigation-maps-link{display:block;text-align:center;text-decoration:none;background:#20384f;color:#d9ecf7;padding:12px;border-radius:9px;font-size:11px;font-weight:700}
+.navigation-hint{font-size:10px;color:var(--muted);text-align:center}
+.complete-step,.tour-finished button{border:0;background:var(--accent);color:#132331;padding:12px;border-radius:9px;font-size:11px;font-weight:800;cursor:pointer}
+.tour-finished{margin-top:14px;padding:15px;border-radius:12px;background:rgba(168,240,120,.08);border:1px solid rgba(168,240,120,.22)}
+.tour-finished strong{color:var(--accent)}
+.tour-finished p{font-size:11px;color:var(--muted)}
+.navigation-disclaimer{font-size:9px;line-height:1.5;color:#8293a7;margin:12px 0 0}
