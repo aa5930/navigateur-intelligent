@@ -117,3 +117,11 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .tour-finished strong{color:var(--accent)}
 .tour-finished p{font-size:11px;color:var(--muted)}
 .navigation-disclaimer{font-size:9px;line-height:1.5;color:#8293a7;margin:12px 0 0}
+
+.gps-dashboard{display:grid;grid-template-columns: minmax(110px,.8fr) minmax(0,1.2fr);gap:10px;margin-top:12px}
+.gps-speed,.gps-motion{min-width:0;padding:13px;border-radius:11px;background:#14263a;border:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;gap:4px}
+.gps-speed>span,.gps-motion>span{font-size:8px;letter-spacing:1px;font-weight:800;color:var(--muted)}
+.gps-speed strong{font:800 36px Manrope;line-height:1;color:var(--accent);font-variant-numeric:tabular-nums}
+.gps-speed small,.gps-motion small{font-size:9px;color:var(--muted)}
+.gps-motion strong{font-size:12px;line-height:1.35;color:#e5edf5}
+.complete-step{line-height:1.4;min-height:48px}
