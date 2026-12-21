@@ -9,7 +9,7 @@ Le dépôt est préparé pour Netlify avec le runtime Next.js. Le site doit rest
 - Version Node : `22`
 - Fichier de configuration : `netlify.toml`
 
-Ne pas définir `SITE_MAINTENANCE_MODE=false` pendant la migration. La configuration du dépôt force actuellement la maintenance pour la production, les Deploy Previews et les Branch Deploys.
+La production et les Branch Deploys restent en maintenance. Les Deploy Previews sont volontairement accessibles pour permettre les essais sans ouvrir le site public de production.
 
 ## Variables Netlify à configurer
 
@@ -17,7 +17,7 @@ Variables nécessaires à la connexion Supabase :
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-- `SITE_MAINTENANCE_MODE=true`
+- `SITE_MAINTENANCE_MODE=true` pour la production (la configuration du contexte Deploy Preview la remplace par `false`).
 
 Variables nécessaires aux notifications administrateur :
 
@@ -33,7 +33,7 @@ Dans Supabase, activer le fournisseur Google avec les identifiants OAuth créés
 
 ## Vérifications avant ouverture
 
-1. Vérifier que le Deploy Preview Netlify compile.
+1. Vérifier que le Deploy Preview Netlify compile et que son URL de prévisualisation est accessible.
 2. Tester la page de maintenance : elle doit répondre sans exposer l'application.
 3. Vérifier la connexion Google après configuration des identifiants.
 4. Créer une tournée avec un compte de test et vérifier sa présence dans l'historique.
