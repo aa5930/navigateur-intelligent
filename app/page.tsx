@@ -4,7 +4,8 @@ import { ChangeEvent, useMemo, useState } from "react";
 import Tesseract from "tesseract.js";
 
 type Stop = { id: string; name: string };
-type ParsedPlan = { day: string; departure: string; origin: string; missions: string[] };
+type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
+type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
 
 function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
   const lines = text.split(/\n|\r/).map((line) => line.trim()).filter(Boolean);
@@ -23,6 +24,7 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
     departure: timeMatch ? `${timeMatch[1]}h${timeMatch[2] || ""}` : "",
     origin: originMatch ? "CBS" : "",
     missions,
+    steps,
   };
   if (destinations.length) return { destinations, plan };
   const candidates = lines.flatMap((line) => {
@@ -44,14 +46,16 @@ export default function Home() {
   const [fileName, setFileName] = useState("");
   const [start, setStart] = useState("");
   const [plan, setPlan] = useState<ParsedPlan | null>(null);
+  const [tourSteps, setTourSteps] = useState<TourStep[]>([]);
 
   const mapsUrl = useMemo(() => {
-    if (stops.length < 2) return "";
-    const origin = encodeURIComponent(start.trim() || stops[0].name);
-    const destination = encodeURIComponent(stops[stops.length - 1].name);
-    const waypoints = stops.slice(start.trim() ? 0 : 1, -1).map((s) => encodeURIComponent(s.name)).join("%7C");
+    const orderedPlaces = tourSteps.length ? tourSteps.map((step) => step.place) : stops.map((stop) => stop.name);
+    if (orderedPlaces.length < 2) return "";
+    const origin = encodeURIComponent(start.trim() || (tourSteps.length ? "Liman Fontaine" : orderedPlaces[0]));
+    const destination = encodeURIComponent(orderedPlaces[orderedPlaces.length - 1]);
+    const waypoints = orderedPlaces.slice(start.trim() || tourSteps.length ? 0 : 1, -1).map((place) => encodeURIComponent(place)).join("%7C");
     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving${waypoints ? `&waypoints=${waypoints}` : ""}`;
-  }, [stops, start]);
+  }, [stops, start, tourSteps]);
 
   async function handleImage(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -71,6 +75,7 @@ export default function Home() {
       const parsed = parsePlan(text);
       const found = parsed.destinations;
       setPlan(parsed.plan);
+      setTourSteps(parsed.plan.steps);
       if (found.length) {
         setStops(found.map((name, index) => ({ id: `${Date.now()}-${index}`, name })));
         setMessage(`${found.length} destination(s) repérée(s), dans l’ordre du document. Vérifie les noms avant de lancer le trajet.`);
@@ -144,7 +149,7 @@ export default function Home() {
       <section className="panel">
         <div className="section-heading"><div><span className="step">02</span><h2>Vérifier les villes</h2></div><span className="count">{stops.length} étape{stops.length > 1 ? "s" : ""}</span></div>
         <p className="section-description">L’ordre est modifiable. Corrige les noms si la photo a été mal lue.</p>
-        {plan && (plan.day || plan.departure || plan.origin || plan.missions.length > 0) && <div className="notice"><strong>Résumé de la tournée</strong><p>{[plan.day && `Jour : ${plan.day}`, plan.departure && `Départ : ${plan.departure}`, plan.origin && `Site de chargement : ${plan.origin}`].filter(Boolean).join(" · ")}</p>{plan.missions.length > 0 && <ul>{plan.missions.map((mission, index) => <li key={`${index}-${mission}`}>{mission}</li>)}</ul>}</div>}
+        {plan && (plan.day || plan.departure || plan.origin || plan.missions.length > 0) && <div className="notice"><strong>Résumé de la tournée</strong><p>{[plan.day && `Jour : ${plan.day}`, plan.departure && `Départ : ${plan.departure}`, plan.origin && `Site de chargement : ${plan.origin}`].filter(Boolean).join(" · ")}</p>{plan.steps.length > 0 ? <ol>{plan.steps.map((step) => <li key={step.id}><strong>{step.kind} :</strong> {step.place}</li>)}</ol> : plan.missions.length > 0 && <ul>{plan.missions.map((mission, index) => <li key={`${index}-${mission}`}>{mission}</li>)}</ul>}</div>}
         {stops.length === 0 ? <div className="empty-state"><span className="empty-icon">⌖</span><span>Les villes détectées apparaîtront ici.</span></div> : <ol className="stop-list">
           {stops.map((stop, index) => <li className="stop-row" key={stop.id}>
             <span className="stop-number">{index + 1}</span>
