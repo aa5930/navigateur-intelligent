@@ -11,6 +11,8 @@ type TourStep = {
   detail?: string;
 };
 
+type LoginEvent = { id: string; created_at: string; metadata: { email?: string | null } | null };
+
 type HistoryTour = {
   id: string;
   title: string;
@@ -47,6 +49,8 @@ export default function AccountHistory({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [loginHistory, setLoginHistory] = useState<LoginEvent[]>([]);
+  const [loginHistoryLoading, setLoginHistoryLoading] = useState(false);
   const lastSavedKey = useRef("");
 
   async function sendAdminNotification(accessToken: string, eventType: "login" | "tour_created", title?: string) {
@@ -99,6 +103,20 @@ export default function AccountHistory({
     setHistoryLoading(false);
   }
 
+  async function loadLoginHistory(userId = session?.user.id) {
+    if (!supabase || !userId) return;
+    setLoginHistoryLoading(true);
+    const { data, error } = await supabase
+      .from("activity_events")
+      .select("id,created_at,metadata")
+      .eq("user_id", userId)
+      .eq("event_type", "login")
+      .order("created_at", { ascending: false })
+      .limit(10);
+    if (!error) setLoginHistory((data ?? []) as LoginEvent[]);
+    setLoginHistoryLoading(false);
+  }
+
   useEffect(() => {
     if (!supabase) return;
 
@@ -116,6 +134,7 @@ export default function AccountHistory({
       }
       if (event === "SIGNED_OUT") {
         setHistory([]);
+        setLoginHistory([]);
         onSavedTourIdChange(null);
       }
     });
@@ -124,7 +143,10 @@ export default function AccountHistory({
   }, [supabase]);
 
   useEffect(() => {
-    if (session) void loadHistory();
+    if (session) {
+      void loadHistory();
+      void loadLoginHistory(session.user.id);
+    }
   }, [session]);
 
   useEffect(() => {
@@ -196,7 +218,10 @@ export default function AccountHistory({
     setMessage("");
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: window.location.origin },
+      options: {
+        redirectTo: window.location.origin,
+        queryParams: { prompt: "select_account" },
+      },
     });
     if (error) {
       setMessage("Connexion Google indisponible : " + error.message);
@@ -257,6 +282,28 @@ export default function AccountHistory({
               {historyLoading ? "Actualisation…" : "Actualiser"}
             </button>
           </div>
+          <div className="login-history">
+            <div className="history-heading">
+              <strong>Connexions récentes à ce compte</strong>
+              <button type="button" className="account-secondary" onClick={() => loadLoginHistory()} disabled={loginHistoryLoading}>
+                {loginHistoryLoading ? "Actualisation…" : "Actualiser"}
+              </button>
+            </div>
+            <p className="login-history-note">Historique transparent des connexions à ce compte : seules les dates et l’adresse du compte sont affichées, sans suivi caché.</p>
+            {loginHistory.length === 0 ? (
+              <p>Aucune connexion enregistrée pour le moment.</p>
+            ) : (
+              <ul className="login-history-list">
+                {loginHistory.map((event) => (
+                  <li key={event.id}>
+                    <strong>{new Date(event.created_at).toLocaleString("fr-FR")}</strong>
+                    <small>{event.metadata?.email || session.user.email || "Compte connecté"}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           {historyLoading && history.length === 0 ? <p>Chargement de l'historique…</p> : null}
           {!historyLoading && history.length === 0 ? <p>Aucune tournée enregistrée pour le moment. La prochaine tournée calculée sera sauvegardée automatiquement.</p> : null}
           <div className="history-list">
