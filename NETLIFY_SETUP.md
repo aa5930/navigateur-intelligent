@@ -9,7 +9,7 @@ Le dépôt est préparé pour Netlify avec le runtime Next.js. Le site doit rest
 - Version Node : `22`
 - Fichier de configuration : `netlify.toml`
 
-Ne pas définir `SITE_MAINTENANCE_MODE=false) pendant la migration. La configuration du dépôt force actuellement la maintenance pour la production, les Deploy Previews et les Branch Deploys.
+Ne pas définir `SITE_MAINTENANCE_MODE=false` pendant la migration. La configuration du dépôt force actuellement la maintenance pour la production, les Deploy Previews et les Branch Deploys.
 
 ## Variables Netlify à configurer
 
