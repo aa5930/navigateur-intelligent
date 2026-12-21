@@ -379,7 +379,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La zone de livraison est estimée à 10 km autour du repère cartographique de la ville. Le chronomètre de 5 minutes doit être lancé uniquement lorsque le camion est stationné en sécurité ; il s’interrompt si le GPS détecte une sortie de zone ou un déplacement. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité des étapes est une indication GPS approximative : elle ne valide jamais une étape automatiquement. Les étapes se valident manuellement, uniquement lorsque le camion est stationné en sécurité. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
