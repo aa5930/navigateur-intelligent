@@ -52,6 +52,7 @@ export default function AccountHistory({
   const [loginHistory, setLoginHistory] = useState<LoginEvent[]>([]);
   const [loginHistoryLoading, setLoginHistoryLoading] = useState(false);
   const lastSavedKey = useRef("");
+  const lastRecordedSession = useRef("");
 
   async function sendAdminNotification(accessToken: string, eventType: "login" | "tour_created", title?: string) {
     try {
@@ -133,10 +134,10 @@ export default function AccountHistory({
     void supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
-      if (event === "SIGNED_IN" && nextSession?.user) {
-        const marker = `trajet-login-${nextSession.user.id}-${nextSession.expires_at ?? "session"}`;
-        if (!sessionStorage.getItem(marker)) {
-          sessionStorage.setItem(marker, "1");
+      if ((event === "SIGNED_IN" || event === "INITIAL_SESSION") && nextSession?.user) {
+        const marker = nextSession.user.id + "-" + (nextSession.expires_at ?? "session");
+        if (lastRecordedSession.current !== marker) {
+          lastRecordedSession.current = marker;
           void recordActivity(nextSession.user.id, "login", nextSession.access_token, {
             email: nextSession.user.email ?? null,
           });
@@ -294,12 +295,12 @@ export default function AccountHistory({
           </div>
           <div className="login-history">
             <div className="history-heading">
-              <strong>Connexions récentes à ce compte</strong>
+              <strong>Connexions et ouvertures récentes</strong>
               <button type="button" className="account-secondary" onClick={() => loadLoginHistory()} disabled={loginHistoryLoading}>
                 {loginHistoryLoading ? "Actualisation…" : "Actualiser"}
               </button>
             </div>
-            <p className="login-history-note">Historique transparent des connexions à ce compte : seules les dates et l’adresse du compte sont affichées, sans suivi caché.</p>
+            <p className="login-history-note">Historique visible des connexions et ouvertures de Trajet avec ce compte : seules les dates et l’adresse du compte sont affichées, sans suivi caché.</p>
             {loginHistory.length === 0 ? (
               <p>Aucune connexion enregistrée pour le moment.</p>
             ) : (
