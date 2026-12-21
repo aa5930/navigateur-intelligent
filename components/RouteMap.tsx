@@ -3,23 +3,26 @@
 import { useEffect, useRef } from "react";
 import "leaflet/dist/leaflet.css";
 
+type Position = { latitude: number; longitude: number };
 type Props = {
   geometry: [number, number][];
   markers: { name: string; kind: string; coordinate: [number, number] }[];
+  currentPosition?: Position | null;
 };
 
-export default function RouteMap({ geometry, markers }: Props) {
+export default function RouteMap({ geometry, markers, currentPosition }: Props) {
   const element = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<import("leaflet").Map | null>(null);
+  const currentMarkerRef = useRef<import("leaflet").CircleMarker | null>(null);
 
   useEffect(() => {
-    let map: import("leaflet").Map | undefined;
     let cancelled = false;
 
     async function draw() {
       const L = await import("leaflet");
       if (cancelled || !element.current) return;
       const activeMap = L.map(element.current, { scrollWheelZoom: false });
-      map = activeMap;
+      mapRef.current = activeMap;
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
@@ -40,9 +43,43 @@ export default function RouteMap({ geometry, markers }: Props) {
       });
       activeMap.fitBounds(line.getBounds(), { padding: [24, 24] });
     }
+
     draw();
-    return () => { cancelled = true; map?.remove(); };
+    return () => {
+      cancelled = true;
+      mapRef.current?.remove();
+      mapRef.current = null;
+      currentMarkerRef.current = null;
+    };
   }, [geometry, markers]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function updateCurrentMarker() {
+      const L = await import("leaflet");
+      if (cancelled || !mapRef.current) return;
+      if (!currentPosition) {
+        currentMarkerRef.current?.remove();
+        currentMarkerRef.current = null;
+        return;
+      }
+      const point: [number, number] = [currentPosition.latitude, currentPosition.longitude];
+      if (currentMarkerRef.current) {
+        currentMarkerRef.current.setLatLng(point);
+      } else {
+        currentMarkerRef.current = L.circleMarker(point, {
+          radius: 9,
+          color: "#ffffff",
+          weight: 3,
+          fillColor: "#328dff",
+          fillOpacity: 1,
+        }).addTo(mapRef.current);
+        currentMarkerRef.current.bindPopup("Position actuelle");
+      }
+    }
+    updateCurrentMarker();
+    return () => { cancelled = true; };
+  }, [currentPosition]);
 
   return <div ref={element} className="route-map" aria-label="Carte de l'itinéraire" />;
 }
