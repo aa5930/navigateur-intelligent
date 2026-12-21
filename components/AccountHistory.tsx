@@ -138,9 +138,11 @@ export default function AccountHistory({
         const marker = nextSession.user.id + "-" + (nextSession.expires_at ?? "session");
         if (lastRecordedSession.current !== marker) {
           lastRecordedSession.current = marker;
-          void recordActivity(nextSession.user.id, "login", nextSession.access_token, {
-            email: nextSession.user.email ?? null,
-          });
+          window.setTimeout(() => {
+            void recordActivity(nextSession.user.id, "login", nextSession.access_token, {
+              email: nextSession.user.email ?? null,
+            });
+          }, 0);
         }
       }
       if (event === "SIGNED_OUT") {
