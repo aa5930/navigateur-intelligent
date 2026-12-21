@@ -1,0 +1,18 @@
+[build]
+  command = "npm run build"
+
+[build.environment]
+  SITE_MAINTENANCE_MODE = "true"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+[context.production.environment]
+  SITE_MAINTENANCE_MODE = "true"
+
+[context.deploy-preview.environment]
+  SITE_MAINTENANCE_MODE = "true"
+
+[context.branch-deploy.environment]
+  SITE_MAINTENANCE_MODE = "true"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
