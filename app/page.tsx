@@ -2,11 +2,20 @@
 
 import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import Tesseract from "tesseract.js";
+import RouteMap from "@/components/RouteMap";
 
 type Stop = { id: string; name: string };
 type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
+type RoutePreview = {
+  stops: { kind: string; place: string; coordinate: [number, number] }[];
+  geometry: [number, number][];
+  distanceKm: number;
+  durationMinutes: number;
+  source: string;
+  note: string;
+};
 
 const DEPOT_ADDRESS = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
@@ -82,6 +91,9 @@ export default function Home() {
   const [traffic, setTraffic] = useState<TrafficData | null>(null);
   const [trafficError, setTrafficError] = useState("");
   const [trafficLoading, setTrafficLoading] = useState(false);
+  const [routePreview, setRoutePreview] = useState<RoutePreview | null>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState("");
 
   async function refreshTraffic() {
     setTrafficLoading(true);
@@ -112,6 +124,34 @@ export default function Home() {
     const waypoints = orderedPlaces.slice(0, -1).map((place) => encodeURIComponent(place)).join("%7C");
     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving${waypoints ? `&waypoints=${waypoints}` : ""}`;
   }, [stops, tourSteps]);
+
+  async function calculateRoute() {
+    const routeStops = tourSteps.length
+      ? tourSteps.map((step) => ({ kind: step.kind, place: step.place }))
+      : stops.map((stop) => ({ kind: "Étape", place: stop.name }));
+    if (!routeStops.length) {
+      setRouteError("Ajoute d’abord au moins une livraison ou un chargement.");
+      setRoutePreview(null);
+      return;
+    }
+    setRouteLoading(true);
+    setRouteError("");
+    try {
+      const response = await fetch("/api/itineraire", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stops: routeStops }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Calcul du trajet impossible.");
+      setRoutePreview(data as RoutePreview);
+    } catch (error) {
+      setRoutePreview(null);
+      setRouteError(error instanceof Error ? error.message : "Impossible de calculer le trajet.");
+    } finally {
+      setRouteLoading(false);
+    }
+  }
 
   function handleManualText() {
     const text = manualText.trim();
@@ -259,8 +299,27 @@ export default function Home() {
       <section className="panel route-panel">
         <div className="section-heading"><div><span className="step">03</span><h2>Ton itinéraire</h2></div><span className="live-tag">PRÊT À CALCULER</span></div>
         <p className="section-description">Le parcours commence toujours au dépôt, puis suit les chargements et livraisons dans l’ordre de la tournée.</p>
-        <a className={mapsUrl ? "primary-button" : "primary-button disabled"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
-          <span>Créer mon trajet dans Google Maps</span><span className="button-arrow">↗</span>
+        <button type="button" className="primary-button route-calculate" onClick={calculateRoute} disabled={routeLoading || (tourSteps.length === 0 && stops.length === 0)}>
+          <span>{routeLoading ? "Calcul du parcours…" : "Afficher l’aperçu de mon trajet"}</span><span className="button-arrow">⌖</span>
+        </button>
+        {routeError && <p className="route-error">{routeError}</p>}
+        {routePreview && <>
+          <div className="route-summary">
+            <div><strong>{routePreview.distanceKm} km</strong><span>Distance estimée</span></div>
+            <div><strong>{Math.floor(routePreview.durationMinutes / 60)} h {routePreview.durationMinutes % 60} min</strong><span>Durée estimée hors trafic</span></div>
+          </div>
+          <RouteMap
+            geometry={routePreview.geometry}
+            markers={[
+              { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.stops[0]?.coordinate ?? [0, 0] },
+              ...routePreview.stops.map((stop) => ({ name: stop.place, kind: stop.kind, coordinate: stop.coordinate })),
+            ]}
+          />
+          <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
+          <p className="map-note">{routePreview.note} Calcul basé sur OpenStreetMap / OSRM.</p>
+        </>}
+        <a className={mapsUrl ? "primary-button maps-button" : "primary-button disabled maps-button"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
+          <span>Ouvrir la navigation dans Google Maps</span><span className="button-arrow">↗</span>
         </a>
         <div className="traffic-card traffic-live">
           <span className="traffic-icon">⌁</span>
