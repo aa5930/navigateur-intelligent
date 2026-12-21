@@ -8,7 +8,7 @@ import AccountHistory from "@/components/AccountHistory";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Stop = { id: string; name: string };
-type TourStep = { id: string; kind: "Chargement" | "Livraison" | "Retour au dépôt"; place: string; detail?: string };
+type TourStep = { id: string; kind: "Chargement" | "Livraison" | "Retour au dépôt" | "Étape"; place: string; detail?: string };
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[]; notes: string[] };
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 type RoutePreview = {
