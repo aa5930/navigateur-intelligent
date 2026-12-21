@@ -155,7 +155,7 @@ export default function RouteMap({
         currentMarkerRef.current.bindPopup("Position GPS reçue");
       }
       if (followCurrentPosition) {
-        mapRef.current.panTo(point, { animate: false });
+        mapRef.current.setView(point, Math.max(mapRef.current.getZoom(), 14), { animate: false });
       }
     }
     updateCurrentMarker();
