@@ -34,6 +34,13 @@ export default function RouteMap({
   const currentMarkerRef = useRef<import("leaflet").CircleMarker | null>(null);
   const zoneRef = useRef<import("leaflet").Circle | null>(null);
 
+  const trafficCenter = currentPosition
+    ? `${currentPosition.latitude},${currentPosition.longitude}`
+    : geometry.length
+      ? `${geometry[Math.floor(geometry.length / 2)][1]},${geometry[Math.floor(geometry.length / 2)][0]}`
+      : "50.2,3.8";
+  const trafficMapUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${encodeURIComponent(trafficCenter)}&zoom=12&layer=traffic`;
+
   useEffect(() => {
     let cancelled = false;
 
@@ -165,7 +172,30 @@ export default function RouteMap({
   return (
     <div className="route-map-wrap">
       <div ref={element} className="route-map" aria-label="Carte de l'itinéraire" />
-      <div className="map-overlay" />
+      <div className="map-overlay">
+        <a
+          className="map-traffic-chip map-traffic-link"
+          href={trafficMapUrl}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Ouvrir Google Maps avec la circulation en direct"
+        >
+          <span aria-hidden="true">🚦</span>
+          <span><strong>Trafic en direct</strong><small>Voir les bouchons sur Google Maps</small></span>
+        </a>
+        <button
+          type="button"
+          className="map-recenter"
+          disabled={!currentPosition}
+          onClick={() => {
+            if (!currentPosition || !mapRef.current) return;
+            const point: [number, number] = [currentPosition.latitude, currentPosition.longitude];
+            mapRef.current.setView(point, Math.max(mapRef.current.getZoom(), 14), { animate: true });
+          }}
+        >
+          Centrer sur le camion
+        </button>
+      </div>
     </div>
   );
 }
