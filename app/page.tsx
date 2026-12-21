@@ -6,8 +6,8 @@ import RouteMap from "@/components/RouteMap";
 import NavigationMode from "@/components/NavigationMode";
 
 type Stop = { id: string; name: string };
-type TourStep = { id: string; kind: "Chargement" | "Livraison" | "Retour au dépôt"; place: string };
-type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
+type TourStep = { id: string; kind: "Chargement" | "Livraison" | "Retour au dépôt"; place: string; detail?: string };
+type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[]; notes: string[] };
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 type RoutePreview = {
   depot: { name: string; coordinate: [number, number] };
@@ -132,20 +132,25 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
     steps.push({ id: String(steps.length) + "-" + kind + "-" + place, kind, place });
   };
 
-  // « Préchargement » signifie que le camion quitte le dépôt déjà chargé :
-  // aucun arrêt supplémentaire en carrière avant la première livraison.
-  for (const rawLine of lines) {
-    const line = rawLine.replace(/^[-•·\s]+/, "").trim();
-    const arrowMission = line.match(/(.+?)\s*(?:->|→)\s*\bBHS\b\s+(.+)$/i);
+  // « Préchargement » signifie que le camion quitte le dépôt déjà chargé.
+  // Chaque ligne « carrière -> destination » crée une rotation distincte,
+  // même si la même carrière et la même destination reviennent plusieurs fois.
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/^[-•·\\s]+/, "").trim();
+    const arrowMission = line.match(/^(.+?)\\s*(?:->|→)\\s*(?:BHS\\s+)?(.+)$/i);
     if (arrowMission) {
       const loadingSite = loadingSiteFromLine(arrowMission[1]);
       const city = normalizePlace(arrowMission[2]);
-      if (loadingSite) addStep("Chargement", loadingSite);
-      addStep("Livraison", city);
-      destinations.push(city);
-      continue;
+      if (loadingSite && city) {
+        const quantityLine = lines[i + 1]?.replace(/^[-•·\\s]+/, "").trim() ?? "";
+        const detail = /^\\d+\\s*\\/\\s*\\d+$/.test(quantityLine) ? quantityLine : undefined;
+        addStep("Chargement", loadingSite);
+        steps.push({ id: String(steps.length) + "-Livraison-" + city, kind: "Livraison", place: city, ...(detail ? { detail } : {}) });
+        destinations.push(city);
+        continue;
+      }
     }
-    const firstDelivery = line.match(/\b(?:livraison\s+)?BHS\s+(.+)$/i);
+    const firstDelivery = line.match(/\\b(?:livraison\\s+)?BHS\\s+(.+)$/i);
     if (firstDelivery) {
       const city = normalizePlace(firstDelivery[1]);
       addStep("Livraison", city);
@@ -386,7 +391,7 @@ export default function Home() {
         <div className="section-heading"><div><span className="step">02</span><h2>Vérifier les villes</h2></div><span className="count">{stops.length} étape{stops.length > 1 ? "s" : ""}</span></div>
         <p className="section-description">Le départ est toujours fixé au dépôt. Les chargements et livraisons suivent ensuite l’ordre de la tournée.</p>
         <div className="notice"><strong>Départ fixe — dépôt</strong><p>{DEPOT_ADDRESS}</p></div>
-        {plan && (plan.day || plan.departure || plan.origin || plan.missions.length > 0) && <div className="notice"><strong>Résumé de la tournée</strong><p>{[plan.day && `Jour : ${plan.day}`, plan.departure && `Heure : ${plan.departure}`].filter(Boolean).join(" · ")}</p>{plan.steps.length > 0 ? <ol>{plan.steps.map((step) => <li key={step.id}><strong>{step.kind} :</strong> {step.place}</li>)}</ol> : plan.missions.length > 0 && <ul>{plan.missions.map((mission, index) => <li key={`${index}-${mission}`}>{mission}</li>)}</ul>}</div>}
+        {plan && (plan.day || plan.departure || plan.origin || plan.missions.length > 0) && <div className="notice"><strong>Résumé de la tournée</strong><p>{[plan.day && `Jour : ${plan.day}`, plan.departure && `Heure : ${plan.departure}`].filter(Boolean).join(" · ")}</p>{plan.steps.length > 0 ? <ol>{plan.steps.map((step) => <li key={step.id}><strong>{step.kind} :</strong> {step.place}{step.detail ? ` — ${step.detail}` : ""}</li>)}</ol> : plan.missions.length > 0 && <ul>{plan.missions.map((mission, index) => <li key={`${index}-${mission}`}>{mission}</li>)}</ul>}{plan.notes.length > 0 && <p><strong>Notes :</strong> {plan.notes.join(" · ")}</p>}</div>}
         {stops.length === 0 ? <div className="empty-state"><span className="empty-icon">⌖</span><span>Les villes détectées apparaîtront ici.</span></div> : <ol className="stop-list">
           {stops.map((stop, index) => <li className="stop-row" key={stop.id}>
             <span className="stop-number">{index + 1}</span>
