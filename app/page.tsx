@@ -34,11 +34,8 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
     steps.push({ id: String(steps.length) + "-" + kind + "-" + place, kind, place });
   };
 
-  // Le préchargement est placé avant la première livraison, même si la note apparaît plus bas.
-  const preloadLine = lines.find((line) => /préchargement|prechargement/i.test(line));
-  const initialLoadingSite = preloadLine ? loadingSiteFromLine(preloadLine) : null;
-  if (initialLoadingSite) addStep("Chargement", initialLoadingSite);
-
+  // « Préchargement » signifie que le camion quitte le dépôt déjà chargé :
+  // aucun arrêt supplémentaire en carrière avant la première livraison.
   for (const rawLine of lines) {
     const line = rawLine.replace(/^[-•·\s]+/, "").trim();
     const arrowMission = line.match(/(.+?)\s*(?:->|→)\s*\bBHS\b\s+(.+)$/i);
@@ -63,7 +60,7 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
   const plan: ParsedPlan = {
     day: dayMatch ? dayMatch[1].charAt(0).toUpperCase() + dayMatch[1].slice(1).toLowerCase() : "",
     departure: timeMatch ? timeMatch[1] + "h" + (timeMatch[2] || "") : "",
-    origin: initialLoadingSite || "",
+    origin: "",
     missions,
     steps,
   };
