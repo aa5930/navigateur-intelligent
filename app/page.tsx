@@ -11,23 +11,23 @@ const DEPOT_ADDRESS = "Route de Vieux-Mesnil, Boussières-sur-Sambre, France";
 
 function normalizePlace(value: string): string {
   const clean = value.replace(/[().,;]+$/g, "").trim();
-  if (/^(st[\\s-]*amand|saint[\\s-]*amand)$/i.test(clean)) return "Saint-Amand";
-  if (/^(limont[\\s-]*fontaine|cbs|carrière de limont[\\s-]*fontaine)$/i.test(clean)) return "Carrière de Limont-Fontaine";
+  if (/^(st[\s-]*amand|saint[\s-]*amand)$/i.test(clean)) return "Saint-Amand";
+  if (/^(limont[\s-]*fontaine|cbs|carrière de limont[\s-]*fontaine)$/i.test(clean)) return "Carrière de Limont-Fontaine";
   if (/^(dompierre|carrière de dompierre)$/i.test(clean)) return "Carrière de Dompierre";
   return clean;
 }
 
 function loadingSiteFromLine(line: string): string | null {
-  if (/\\b(?:CBS|Limont[\\s-]*Fontaine)\\b|carrière de limont[\\s-]*fontaine/i.test(line)) return "Carrière de Limont-Fontaine";
-  if (/\\bDompierre\\b|carrière de dompierre/i.test(line)) return "Carrière de Dompierre";
+  if (/\b(?:CBS|Limont[\s-]*Fontaine)\b|carrière de limont[\s-]*fontaine/i.test(line)) return "Carrière de Limont-Fontaine";
+  if (/\bDompierre\b|carrière de dompierre/i.test(line)) return "Carrière de Dompierre";
   return null;
 }
 
 function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
-  const lines = text.split(/\\n|\\r/).map((line) => line.trim()).filter(Boolean);
-  const dayMatch = text.match(/\\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\b/i);
-  const timeMatch = text.match(/\\b(?:départ\\s*)?(\\d{1,2})\\s*[hH](\\d{2})?\\b/i);
-  const missions = lines.map((line) => line.replace(/^[-•·\\s]+/, "").trim()).filter((line) => /BHS|CBS|Dompierre|Limont|livraison|préchargement|prechargement|->|→/i.test(line));
+  const lines = text.split(/\n|\r/).map((line) => line.trim()).filter(Boolean);
+  const dayMatch = text.match(/\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/i);
+  const timeMatch = text.match(/\b(?:départ\s*)?(\d{1,2})\s*[hH](\d{2})?\b/i);
+  const missions = lines.map((line) => line.replace(/^[-•·\s]+/, "").trim()).filter((line) => /BHS|CBS|Dompierre|Limont|livraison|préchargement|prechargement|->|→/i.test(line));
   const steps: TourStep[] = [];
   const destinations: string[] = [];
   const addStep = (kind: TourStep["kind"], place: string) => {
@@ -40,8 +40,8 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
   if (initialLoadingSite) addStep("Chargement", initialLoadingSite);
 
   for (const rawLine of lines) {
-    const line = rawLine.replace(/^[-•·\\s]+/, "").trim();
-    const arrowMission = line.match(/(.+?)\\s*(?:->|→)\\s*\\bBHS\\b\\s+(.+)$/i);
+    const line = rawLine.replace(/^[-•·\s]+/, "").trim();
+    const arrowMission = line.match(/(.+?)\s*(?:->|→)\s*\bBHS\b\s+(.+)$/i);
     if (arrowMission) {
       const loadingSite = loadingSiteFromLine(arrowMission[1]);
       const city = normalizePlace(arrowMission[2]);
@@ -50,7 +50,7 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
       destinations.push(city);
       continue;
     }
-    const firstDelivery = line.match(/\\b(?:livraison\\s+)?BHS\\s+(.+)$/i);
+    const firstDelivery = line.match(/\b(?:livraison\s+)?BHS\s+(.+)$/i);
     if (firstDelivery) {
       const city = normalizePlace(firstDelivery[1]);
       addStep("Livraison", city);
@@ -58,7 +58,7 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
     }
   }
 
-  const uniqueCandidates = lines.flatMap((line) => line.match(/\\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+(?:[ -][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+){0,2}\\b/g) ?? []);
+  const uniqueCandidates = lines.flatMap((line) => line.match(/\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+(?:[ -][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+){0,2}\b/g) ?? []);
   const fallback = [...new Set(uniqueCandidates.map(normalizePlace).filter((name) => name.length > 2 && !/^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche)$/i.test(name)))];
   const plan: ParsedPlan = {
     day: dayMatch ? dayMatch[1].charAt(0).toUpperCase() + dayMatch[1].slice(1).toLowerCase() : "",
