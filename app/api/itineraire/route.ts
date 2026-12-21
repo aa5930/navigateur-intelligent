@@ -5,6 +5,57 @@ type InputStop = { kind?: string; place: string };
 
 const DEPOT = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
+const geocodeCacheGlobal = new Map<string, [number, number]>();
+let nominatimQueue: Promise<unknown> = Promise.resolve();
+let lastNominatimRequestAt = 0;
+
+async function searchNominatim(query: string) {
+  const cached = geocodeCacheGlobal.get(query.toLowerCase());
+  if (cached) return { lon: String(cached[0]), lat: String(cached[1]) };
+
+  const task = nominatimQueue.then(async () => {
+    const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    let response: Response | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      lastNominatimRequestAt = Date.now();
+      response = await fetch(
+        "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(query),
+        {
+          cache: "no-store",
+          headers: {
+            "User-Agent": "TrajetOpenRoutePreview/1.1",
+            "Accept-Language": "fr",
+          },
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      if (response.ok) break;
+      if (response.status !== 429 && response.status < 500) {
+        throw new Error("Le service de recherche de lieux a refusé la requête (" + response.status + ").");
+      }
+      if (attempt === 2) {
+        throw new Error("Le service de recherche de lieux est temporairement saturé. Réessaie dans une minute.");
+      }
+      const retryAfter = Number(response.headers.get("retry-after"));
+      const delay = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(retryAfter * 1000, 10000)
+        : 2000 * (attempt + 1);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+    if (!response?.ok) throw new Error("Le service de recherche de lieux est indisponible.");
+    const results = await response.json();
+    if (Array.isArray(results) && results[0]) {
+      const coordinate: [number, number] = [Number(results[0].lon), Number(results[0].lat)];
+      geocodeCacheGlobal.set(query.toLowerCase(), coordinate);
+      return results[0] as { lon: string; lat: string };
+    }
+    return null;
+  });
+  nominatimQueue = task.then(() => undefined, () => undefined);
+  return task;
+}
+
 type SpeedLimitItem = { road: string; value: string };
 
 function pointToSegmentMeters(point: [number, number], a: [number, number], b: [number, number]) {
@@ -168,16 +219,9 @@ export async function POST(request: Request) {
       const candidates = [query, fallbackQuery].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
       let found: { lon: string; lat: string } | null = null;
       for (const candidate of candidates) {
-        const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(candidate);
-        const response = await fetch(url, {
-          cache: "no-store",
-          headers: { "User-Agent": "TrajetOpenRoutePreview/1.0 (route planning; contact via website)" },
-          signal: AbortSignal.timeout(10000),
-        });
-        if (!response.ok) throw new Error("Le service de recherche de lieux est temporairement indisponible.");
-        const results = await response.json();
-        if (Array.isArray(results) && results[0]) {
-          found = results[0];
+        const result = await searchNominatim(candidate);
+        if (result) {
+          found = result;
           break;
         }
       }
@@ -185,6 +229,7 @@ export async function POST(request: Request) {
       const coordinate: [number, number] = [Number(found.lon), Number(found.lat)];
       coordinates.push(coordinate);
       geocodeCache.set(normalized, coordinate);
+      geocodeCacheGlobal.set(candidates[0].toLowerCase(), coordinate);
     }
 
     const coordString = coordinates.map(([lon, lat]) => lon + "," + lat).join(";");
