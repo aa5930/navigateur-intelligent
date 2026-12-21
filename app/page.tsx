@@ -9,6 +9,7 @@ type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 type RoutePreview = {
+  depot: { name: string; coordinate: [number, number] };
   stops: { kind: string; place: string; coordinate: [number, number] }[];
   geometry: [number, number][];
   distanceKm: number;
@@ -311,7 +312,7 @@ export default function Home() {
           <RouteMap
             geometry={routePreview.geometry}
             markers={[
-              { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.stops[0]?.coordinate ?? [0, 0] },
+              { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.depot.coordinate },
               ...routePreview.stops.map((stop) => ({ name: stop.place, kind: stop.kind, coordinate: stop.coordinate })),
             ]}
           />
