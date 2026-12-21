@@ -19,7 +19,14 @@ export async function POST(request: Request) {
 
     const coordinates: [number, number][] = [];
     for (const name of names) {
-      const query = name === DEPOT ? name : name + ", France";
+      const normalized = name.toLowerCase();
+      const placeAliases: Record<string, string> = {
+        "saint-amand": "Saint-Amand-les-Eaux, Nord, France",
+        "carrière de limont-fontaine": "Limont-Fontaine, Nord, France",
+        "carriere de limont-fontaine": "Limont-Fontaine, Nord, France",
+        "feignies": "Feignies, Nord, France",
+      };
+      const query = name === DEPOT ? name : (placeAliases[normalized] || name + ", Nord, France");
       const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(query);
       const response = await fetch(url, {
         cache: "no-store",
