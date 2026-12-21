@@ -2,6 +2,7 @@
   command = "npm run build"
 
 [build.environment]
+  NODE_VERSION = "22"
   SITE_MAINTENANCE_MODE = "true"
   NEXT_TELEMETRY_DISABLED = "1"
 
