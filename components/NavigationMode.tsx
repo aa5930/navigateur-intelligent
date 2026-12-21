@@ -128,7 +128,10 @@ export default function NavigationMode({
             accuracy,
             timestamp: Number.isFinite(result.timestamp) ? result.timestamp : Date.now(),
           };
-          if (filteredSpeed < 5 || movingFixes.current < 2) {
+          if (accuracy > 20) {
+            // La vitesse peut rester visible, mais un point trop imprécis ne sert pas au cumul.
+            distanceAnchor.current = null;
+          } else if (filteredSpeed < 5 || movingFixes.current < 3) {
             // À l'arrêt, en mouvement incertain ou pendant la confirmation : on recale
             // la référence pour que la dérive GPS ne s'ajoute jamais au kilométrage.
             distanceAnchor.current = currentFix;
