@@ -4,9 +4,11 @@ import { ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Tesseract from "tesseract.js";
 import RouteMap from "@/components/RouteMap";
 import NavigationMode from "@/components/NavigationMode";
+import AccountHistory from "@/components/AccountHistory";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Stop = { id: string; name: string };
-type TourStep = { id: string; kind: "Chargement" | "Livraison" | "Retour au dépôt"; place: string; detail?: string };
+type TourStep = { id: string; kind: "Chargement" | "Livraison" | "Retour au dépôt" | "Étape"; place: string; detail?: string };
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[]; notes: string[] };
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 type RoutePreview = {
@@ -190,8 +192,43 @@ export default function Home() {
   const [routePreview, setRoutePreview] = useState<RoutePreview | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState("");
+  const [routeSaveToken, setRouteSaveToken] = useState(0);
+  const [savedTourId, setSavedTourId] = useState<string | null>(null);
   const [currentPosition, setCurrentPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const handleGpsPosition = useCallback((position: { latitude: number; longitude: number } | null) => setCurrentPosition(position), []);
+  const handleStepCompleted = useCallback(async (position: number, _step: { id: string; kind: string; place: string }, completedAt: string) => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !savedTourId) return;
+    await supabase
+      .from("tour_stops")
+      .update({ completed_at: completedAt })
+      .eq("tour_id", savedTourId)
+      .eq("position", position);
+
+    const { data: stops } = await supabase
+      .from("tour_stops")
+      .select("position,completed_at")
+      .eq("tour_id", savedTourId);
+    if (stops?.length && stops.every((stop) => stop.completed_at)) {
+      const { data: { session } } = await supabase.auth.getSession();
+      await supabase.from("tours").update({ status: "completed" }).eq("id", savedTourId);
+      if (session?.user) {
+        await supabase.from("activity_events").insert({
+          user_id: session.user.id,
+          event_type: "tour_completed",
+          metadata: { tour_id: savedTourId },
+        });
+        await fetch("/api/notify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ eventType: "tour_completed", title: "Tournée terminée" }),
+        }).catch(() => undefined);
+      }
+    }
+  }, [savedTourId]);
 
   async function refreshTraffic() {
     setTrafficLoading(true);
@@ -214,8 +251,10 @@ export default function Home() {
     return () => window.clearInterval(interval);
   }, []);
 
-  const navigationSteps = useMemo(() => {
-    const base = tourSteps.length ? tourSteps : stops.map((stop, index) => ({ id: stop.id || String(index), kind: "Étape", place: stop.name }));
+  const navigationSteps = useMemo<TourStep[]>(() => {
+    const base: TourStep[] = tourSteps.length
+      ? tourSteps
+      : stops.map((stop, index): TourStep => ({ id: stop.id || String(index), kind: "Étape", place: stop.name }));
     if (!base.length || base[base.length - 1].kind === "Retour au dépôt") return base;
     return [...base, { id: "return-depot", kind: "Retour au dépôt", place: DEPOT_ADDRESS }];
   }, [tourSteps, stops]);
@@ -256,6 +295,7 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Calcul du trajet impossible.");
       setRoutePreview(data as RoutePreview);
+      setRouteSaveToken((current) => current + 1);
     } catch (error) {
       setRoutePreview(null);
       setRouteError(error instanceof Error ? error.message : "Impossible de calculer le trajet.");
@@ -352,6 +392,15 @@ export default function Home() {
         <span className="top-pill"><span className="pulse" /> BÊTA</span>
       </header>
 
+      <AccountHistory
+        steps={navigationSteps}
+        planDay={plan?.day ?? ""}
+        departureTime={plan?.departure ?? ""}
+        sourceText={rawText}
+        routeSaveToken={routeSaveToken}
+        onSavedTourIdChange={setSavedTourId}
+      />
+
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> VOTRE ROUTE, PLUS SIMPLE</div>
         <h1>Une photo ou un texte.<br /><span>Un itinéraire.</span></h1>
@@ -440,7 +489,13 @@ export default function Home() {
           <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} />
           <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
           <p className="map-note">{routePreview.note} Calcul basé sur OpenStreetMap / OSRM.</p>
-          <NavigationMode steps={navigationSteps} onPositionChange={handleGpsPosition} routeGeometry={routePreview.geometry} routeMarkers={routeMarkers} />
+          <NavigationMode
+            steps={navigationSteps}
+            onPositionChange={handleGpsPosition}
+            routeGeometry={routePreview.geometry}
+            routeMarkers={routeMarkers}
+            onStepCompleted={handleStepCompleted}
+          />
         </>}
         <a className={mapsUrl ? "primary-button maps-button" : "primary-button disabled maps-button"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
           <span>Ouvrir la navigation dans Google Maps</span><span className="button-arrow">↗</span>

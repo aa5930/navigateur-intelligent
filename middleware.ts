@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 export function middleware(_request: NextRequest) {
+  // Fermeture par défaut : le site reste en maintenance tant que cette variable
+  // n'est pas explicitement réglée sur false dans l'environnement Vercel.
+  if (process.env.SITE_MAINTENANCE_MODE === "false") return NextResponse.next();
+
   return new NextResponse(
     `<!doctype html>
 <html lang="fr">

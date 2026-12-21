@@ -27,11 +27,13 @@ export default function NavigationMode({
   onPositionChange,
   routeGeometry,
   routeMarkers,
+  onStepCompleted,
 }: {
   steps: TourStep[];
   onPositionChange: (position: Position | null) => void;
   routeGeometry: [number, number][];
   routeMarkers: { name: string; kind: string; coordinate: [number, number] }[];
+  onStepCompleted?: (stepIndex: number, step: TourStep, completedAt: string) => void;
 }) {
   const [active, setActive] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -179,7 +181,7 @@ export default function NavigationMode({
   const wantedCurrentPlace = currentStep ? normalizePlace(currentStep.place) : "";
   const currentDeliveryMarker = currentStep ? routeMarkers.find((marker) => {
     const markerPlace = normalizePlace(marker.name);
-    return Boolean(markerPlace && wantedCurrentPlace && (markerPlace === wantedCurrentPlace || markerPlace.includes(wantedCurrentPlace) || wantedCurrentPlace.includes(markerPlace)));
+    return Boolean(markerPlace && wantedCurrentPlace && markerPlace === wantedCurrentPlace);
   }) : undefined;
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
   const deliveryZone = currentDeliveryMarker
@@ -198,18 +200,11 @@ export default function NavigationMode({
     setInsideDeliveryZone(distance <= radius);
   }, [position, currentDeliveryMarker, currentStep?.kind, gpsAccuracy]);
 
-  // Chronomètre indicatif : il démarre après détection d'un arrêt dans la zone.
-  // Il ne valide jamais une étape et ne fait jamais avancer la tournée.
+  // Le GPS ne démarre jamais le chronomètre tout seul.
+  // Tout mouvement ou perte de précision annule le compte à rebours manuel.
   useEffect(() => {
-    if (showTimerTest) return;
-    const stoppedAtStep = active && insideDeliveryZone && movementStatus === "À l’arrêt";
-    if (stoppedAtStep) {
-      if (timerSource !== "simulation" && timerSource !== "gps") {
-        setTimerSource("gps");
-        setTimerSeconds(300);
-        setTimerReady(false);
-      }
-    } else if (timerSource === "gps") {
+    const canContinue = active && insideDeliveryZone && movementStatus === "À l’arrêt";
+    if (timerSource === "gps" && (showTimerTest || !canContinue)) {
       setTimerSource(null);
       setTimerSeconds(0);
       setTimerReady(false);
@@ -252,6 +247,20 @@ export default function NavigationMode({
     setTimerReady(false);
   }
 
+  function startGpsStopTimer() {
+    if (!active || !insideDeliveryZone || movementStatus !== "À l’arrêt" || showTimerTest) return;
+    setTimerSource("gps");
+    setTimerSeconds(300);
+    setTimerReady(false);
+  }
+
+  function cancelGpsStopTimer() {
+    if (timerSource !== "gps") return;
+    setTimerSource(null);
+    setTimerSeconds(0);
+    setTimerReady(false);
+  }
+
   const mapsUrl =
     currentStep && position
       ? "https://www.google.com/maps/dir/?api=1&origin=" +
@@ -263,8 +272,10 @@ export default function NavigationMode({
 
   function completeCurrentStep() {
     const step = steps[stepIndex];
-    if (!step) return;
-    setCompletedAt((current) => ({ ...current, [step.id]: new Date().toISOString() }));
+    if (!step || !active || movementStatus !== "À l’arrêt") return;
+    const completedTime = new Date().toISOString();
+    setCompletedAt((current) => ({ ...current, [step.id]: completedTime }));
+    onStepCompleted?.(stepIndex, step, completedTime);
     setStepIndex((index) => Math.min(index + 1, steps.length));
   }
 
@@ -278,7 +289,7 @@ export default function NavigationMode({
   }
 
   function finishDay() {
-    if (steps.length === 0 || stepIndex < steps.length) return;
+    if (steps.length === 0 || stepIndex < steps.length || !active || movementStatus !== "À l’arrêt") return;
     setActive(false);
     setExpanded(false);
     setSpeedKmh(null);
@@ -359,6 +370,27 @@ export default function NavigationMode({
           </div>
         )}
       </div>
+      {!showTimerTest && currentStep && (
+        <div className="timer-test-panel gps-timer-panel">
+          <div className="timer-test-heading">
+            <strong>Chronomètre indicatif — étape actuelle</strong>
+          </div>
+          <div className="timer-countdown" aria-live="polite">
+            <span>{timerSource === "gps" ? (timerReady ? "5 minutes écoulées" : "Compte à rebours lancé manuellement") : insideDeliveryZone ? "À proximité du repère — démarrage manuel possible à l'arrêt" : "En attente de proximité du repère"}</span>
+            <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
+          </div>
+          <div className="timer-test-actions">
+            <button type="button" onClick={startGpsStopTimer} disabled={!active || !insideDeliveryZone || movementStatus !== "À l’arrêt" || timerSource === "gps"}>
+              Démarrer les 5 minutes (à l'arrêt)
+            </button>
+            <button type="button" onClick={cancelGpsStopTimer} disabled={timerSource !== "gps"}>
+              Annuler le chronomètre
+            </button>
+          </div>
+          {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées. Vérifie la situation et confirme toute étape manuellement, uniquement à l'arrêt et en sécurité.</p>}
+          <small>Le GPS ne démarre pas le chronomètre automatiquement. Tout mouvement détecté annule et remet le compte à zéro.</small>
+        </div>
+      )}
       <div className="gps-dashboard" aria-live="polite">
         <div className="gps-speed">
           <span>VITESSE GPS</span>
@@ -405,8 +437,9 @@ export default function NavigationMode({
               className="complete-step"
               aria-label={`Valider l’étape ${stepIndex + 1} : ${currentStep.kind} ${currentStep.place}`}
               onClick={completeCurrentStep}
+              disabled={!active || movementStatus !== "À l’arrêt"}
             >
-              Valider cette étape et passer à la suivante
+              {movementStatus === "À l’arrêt" ? "Valider cette étape et passer à la suivante" : "Validation disponible uniquement à l'arrêt"}
             </button>
           </div>
         </div>
@@ -414,7 +447,7 @@ export default function NavigationMode({
         <div className="tour-finished">
           <strong>Bravo, toutes les étapes sont validées !</strong>
           <p>Une fois revenu au dépôt et stationné en sécurité, confirme la fin de journée pour afficher les félicitations.</p>
-          <button type="button" onClick={finishDay} disabled={dayFinished}>
+          <button type="button" onClick={finishDay} disabled={dayFinished || !active || movementStatus !== "À l’arrêt"}>
             Je suis au dépôt et stationné — terminer ma journée
           </button>
         </div>
@@ -466,7 +499,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité et le chronomètre sont des indications GPS approximatives. Le chronomètre se remet à zéro si le déplacement est détecté, mais ne valide jamais une étape et ne fait pas avancer la tournée. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Le chronomètre est lancé manuellement uniquement à l'arrêt ; tout mouvement ou signal GPS imprécis l'annule et le remet à zéro. Il ne valide jamais une étape et ne fait pas avancer la tournée. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
