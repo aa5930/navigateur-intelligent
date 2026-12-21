@@ -6,7 +6,11 @@ import RouteMap from "@/components/RouteMap";
 type TourStep = { id: string; kind: string; place: string };
 type Position = { latitude: number; longitude: number };
 
-function normalizePlace(value: string) {\n  return value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");\n}\n\nfunction distanceMeters(a: Position, b: Position) {
+function normalizePlace(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function distanceMeters(a: Position, b: Position) {
   const rad = (value: number) => (value * Math.PI) / 180;
   const dLat = rad(b.latitude - a.latitude);
   const dLon = rad(b.longitude - a.longitude);
