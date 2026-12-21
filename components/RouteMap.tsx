@@ -71,7 +71,7 @@ export default function RouteMap({
       mapRef.current = null;
       currentMarkerRef.current = null;
     };
-  }, [geometry, markers, deliveryZone]);
+  }, [geometry, markers, deliveryZone?.center[0], deliveryZone?.center[1], deliveryZone?.radiusMeters]);
 
   useEffect(() => {
     let cancelled = false;
