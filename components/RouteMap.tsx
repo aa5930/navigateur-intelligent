@@ -107,7 +107,6 @@ export default function RouteMap({
     <div className="route-map-wrap">
       <div ref={element} className="route-map" aria-label="Carte de l'itinéraire" />
       <div className="map-overlay">
-        <a className="map-traffic-link" href="https://www.google.com/maps/@?api=1&map_action=map&basemap=roadmap&layer=traffic" target="_blank" rel="noreferrer">Voir la carte du trafic ↗</a>
       </div>
     </div>
   );
