@@ -40,6 +40,8 @@ export default function NavigationMode({
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
   const previousFix = useRef<{ position: Position; timestamp: number } | null>(null);
   const movingFixes = useRef(0);
+  const arrivalCheck = useRef<{ stepId: string; startedAt: number; anchor: Position; lastAt: number } | null>(null);
+  const [arrivalMessage, setArrivalMessage] = useState("");
 
   useEffect(() => {
     if (!active) return;
@@ -71,7 +73,36 @@ export default function NavigationMode({
             measuredSpeed = (distanceMeters(previousFix.current.position, next) / elapsed) * 3.6;
           }
         }
+        const previousPosition = previousFix.current?.position ?? null;
+        const previousTimestamp = previousFix.current?.timestamp ?? null;
         previousFix.current = { position: next, timestamp: result.timestamp };
+
+        const step = steps[stepIndex];
+        const normalizePlace = (value: string) => value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const matchingMarker = step ? routeMarkers.find((marker) => normalizePlace(marker.name) === normalizePlace(step.place)) : undefined;
+        const accuracy = result.coords.accuracy;
+        const insideStop = Boolean(matchingMarker && accuracy <= 30 && distanceMeters(next, { latitude: matchingMarker.coordinate[1], longitude: matchingMarker.coordinate[0] }) <= 100);
+        const elapsedSinceFix = previousTimestamp === null ? Infinity : result.timestamp - previousTimestamp;
+        const stableSpeed = measuredSpeed !== null ? measuredSpeed <= 3.5 : Boolean(previousPosition && elapsedSinceFix > 0 && elapsedSinceFix <= 90000 && distanceMeters(previousPosition, next) <= 12);
+        if (step && insideStop && stableSpeed) {
+          const currentArrival = arrivalCheck.current;
+          if (!currentArrival || currentArrival.stepId !== step.id || result.timestamp - currentArrival.lastAt > 90000 || distanceMeters(currentArrival.anchor, next) > 35) {
+            arrivalCheck.current = { stepId: step.id, startedAt: result.timestamp, anchor: next, lastAt: result.timestamp };
+            setArrivalMessage("Lieu détecté. Vérification du stationnement pendant 5 minutes…");
+          } else {
+            currentArrival.lastAt = result.timestamp;
+            if (result.timestamp - currentArrival.startedAt >= 5 * 60 * 1000) {
+              setCompletedAt((current) => ({ ...current, [step.id]: new Date(result.timestamp).toISOString() }));
+              setStepIndex((index) => Math.min(index + 1, steps.length));
+              setArrivalMessage("Étape validée automatiquement après 5 minutes sur place.");
+              arrivalCheck.current = null;
+            }
+          }
+        } else {
+          arrivalCheck.current = null;
+          if (step && insideStop) setArrivalMessage("Lieu détecté, mais le stationnement n’est pas encore confirmé.");
+          else setArrivalMessage("");
+        }
 
         if (measuredSpeed !== null && result.coords.accuracy <= 50) {
           const safeSpeed = Math.max(0, Math.min(250, measuredSpeed));
@@ -102,7 +133,7 @@ export default function NavigationMode({
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [active, onPositionChange]);
+  }, [active, onPositionChange, routeMarkers, stepIndex, steps]);
 
   const currentStep = steps[stepIndex];
   const mapsUrl =
@@ -134,6 +165,8 @@ export default function NavigationMode({
     setSpeedKmh(null);
     previousFix.current = null;
     movingFixes.current = 0;
+    arrivalCheck.current = null;
+    setArrivalMessage("");
     onPositionChange(null);
   }
 
@@ -173,6 +206,7 @@ export default function NavigationMode({
         </p>
       )}
       {error && <p className="route-error">{error}</p>}
+      {arrivalMessage && <p className="navigation-hint" aria-live="polite">{arrivalMessage}</p>}
 
       {currentStep ? (
         <div className="next-step-card">
@@ -223,7 +257,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La vitesse est estimée par GPS et peut être imprécise ou indisponible. Le statut indique un déplacement du téléphone, pas la conduite du véhicule. Le GPS fonctionne lorsque cette page reste ouverte. Le guidage vocal est assuré par Google Maps. Valide les étapes uniquement à l’arrêt ou par un passager.
+        La validation automatique nécessite une position GPS précise, un lieu correspondant exactement à l’étape et 5 minutes de stabilité dans un rayon de 100 m. Elle peut échouer si le GPS est imprécis ; vérifie les étapes depuis un endroit sûr. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement du téléphone sont indicatifs.
       </p>
     </section>
   );
