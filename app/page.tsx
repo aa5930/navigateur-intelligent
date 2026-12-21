@@ -339,7 +339,7 @@ export default function Home() {
             <p className="speed-limit-note">{routePreview.speedLimitNote || "Données cartographiques non disponibles."}</p>
             <p className="speed-limit-warning">Source : OpenStreetMap. Informations indicatives, non officielles et parfois incomplètes. Toujours vérifier les panneaux et la signalisation sur place.</p>
           </div>
-          <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} trafficLabel={traffic?.label} trafficStatus={traffic?.status} trafficPublicationTime={traffic?.publicationTime} />
+          <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} />
           <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
           <p className="map-note">{routePreview.note} Calcul basé sur OpenStreetMap / OSRM.</p>
           <NavigationMode steps={navigationSteps} onPositionChange={handleGpsPosition} routeGeometry={routePreview.geometry} routeMarkers={routeMarkers} />
