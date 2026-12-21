@@ -55,7 +55,7 @@ function loadingSiteFromLine(line: string): string | null {
     [/\bPicardie Enrob[eé]s\b|\bPuzeaux\b/i, "Picardie Enrobés — Puzeaux (80240)"],
     [/\bEQIOM\b.*\bPresles[ -]et[ -]Boves\b|\bPresles[ -]et[ -]Boves\b/i, "EQIOM — Presles-et-Boves (02370)"],
     [/\bEQIOM\b.*\bSoupir\b|\bSoupir\b/i, "EQIOM — Soupir (02160)"],
-    [/\bSIBELCO\b.*\bMontgru|\bMontgru[ -]Saint[ -]Hilaire\b/i, "Sibelco — Montgru-Saint-Hilaire (02210)"],
+    [/\bSIBELCO\b.*\bMontgru|\bMontgru(?:[\s-]*Saint[\s-]*Hilaire)?\b/i, "Sibelco — Montgru-Saint-Hilaire (02210)"],
     [/\bSAMIN\b.*\bRozet|\bRozet[ -]Saint[ -]Albin\b/i, "SAMIN — Rozet-Saint-Albin (02210)"],
     [/\bAisne Enrob[eé]s\b|\bTergnier\b/i, "Aisne Enrobés — Tergnier (02700)"],
     [/\bCarri[eè]re du Soissonnais\b|\bBernoy[ -]le[ -]Ch[aâ]teau\b/i, "Carrière du Soissonnais — Bernoy-le-Château (02200)"],
