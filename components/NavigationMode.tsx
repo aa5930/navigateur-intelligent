@@ -104,7 +104,7 @@ export default function NavigationMode({
           previousSpeedFix.current = null;
         }
 
-        if (measuredSpeed !== null && Number.isFinite(accuracy) && accuracy <= 25) {        if (measuredSpeed !== null && Number.isFinite(accuracy) && accuracy <= 25) {
+        if (measuredSpeed !== null && Number.isFinite(accuracy) && accuracy <= 25) {
           const sample = Math.max(0, Math.min(250, measuredSpeed));
           speedSamples.current = [...speedSamples.current, sample].slice(-5);
           const sortedSamples = [...speedSamples.current].sort((a, b) => a - b);
@@ -193,7 +193,7 @@ export default function NavigationMode({
     setInsideDeliveryZone(distance <= radius);
   }, [position, currentDeliveryMarker, currentStep?.kind, gpsAccuracy]);
 
-  const mapsUrl =  const mapsUrl =
+  const mapsUrl =
     currentStep && position
       ? "https://www.google.com/maps/dir/?api=1&origin=" +
         encodeURIComponent(position.latitude + "," + position.longitude) +
