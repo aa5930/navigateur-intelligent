@@ -29,6 +29,7 @@ export default function NavigationMode({
   const [speedKmh, setSpeedKmh] = useState<number | null>(null);
   const [movementStatus, setMovementStatus] = useState("À l’arrêt ou en attente du GPS");
   const [stepIndex, setStepIndex] = useState(0);
+  const [completedAt, setCompletedAt] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
   const previousFix = useRef<{ position: Position; timestamp: number } | null>(null);
@@ -107,6 +108,18 @@ export default function NavigationMode({
         "&travelmode=driving"
       : "";
 
+  function completeCurrentStep() {
+    const step = steps[stepIndex];
+    if (!step) return;
+    setCompletedAt((current) => ({ ...current, [step.id]: new Date().toISOString() }));
+    setStepIndex((index) => Math.min(index + 1, steps.length));
+  }
+
+  function restartTour() {
+    setStepIndex(0);
+    setCompletedAt({});
+  }
+
   function stopTracking() {
     setActive(false);
     setLocationStatus("Suivi GPS arrêté");
@@ -174,7 +187,7 @@ export default function NavigationMode({
               type="button"
               className="complete-step"
               aria-label={`Valider l’étape ${stepIndex + 1} : ${currentStep.kind} ${currentStep.place}`}
-              onClick={() => setStepIndex((index) => Math.min(index + 1, steps.length))}
+              onClick={completeCurrentStep}
             >
               Valider cette étape et passer à la suivante
             </button>
@@ -184,7 +197,21 @@ export default function NavigationMode({
         <div className="tour-finished">
           <strong>Tournée terminée !</strong>
           <p>Toutes les étapes ont été validées.</p>
-          <button type="button" onClick={() => setStepIndex(0)}>Recommencer la tournée</button>
+          <button type="button" onClick={restartTour}>Recommencer la tournée</button>
+        </div>
+      )}
+
+      {Object.keys(completedAt).length > 0 && (
+        <div className="completed-steps">
+          <h4>Étapes réalisées</h4>
+          <ol>
+            {steps.map((step, index) => completedAt[step.id] ? (
+              <li key={step.id}>
+                <span><strong>{step.kind} — {step.place}</strong><small>Étape {index + 1}</small></span>
+                <time dateTime={completedAt[step.id]}>{new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }).format(new Date(completedAt[step.id]))}</time>
+              </li>
+            ) : null)}
+          </ol>
         </div>
       )}
 
