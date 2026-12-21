@@ -185,6 +185,9 @@ export default function NavigationMode({
     return Boolean(markerPlace && wantedCurrentPlace && markerPlace === wantedCurrentPlace);
   }) : undefined;
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
+  const isTimedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
+  const canValidateCurrentStep = active && movementStatus === "À l’arrêt" &&
+    (isTimedStop ? insideDeliveryZone && timerReady : isDepotStep ? insideDeliveryZone : true);
   const deliveryZone = currentDeliveryMarker
     ? { center: currentDeliveryMarker.coordinate, radiusMeters: isDepotStep ? 500 : 10000 }
     : null;
@@ -391,7 +394,7 @@ export default function NavigationMode({
           </div>
           <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans la zone d’un chargement ou d’une livraison. Tout mouvement ou signal GPS imprécis l’annule et le remet à zéro.</small>
           {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées. Vérifie la situation et confirme toute étape manuellement, uniquement à l'arrêt et en sécurité.</p>}
-          <small>Le GPS ne démarre pas le chronomètre automatiquement. Tout mouvement détecté annule et remet le compte à zéro.</small>
+          <small>Le compteur démarre automatiquement après confirmation de l’arrêt. Tout mouvement ou signal GPS imprécis l’annule et le remet à zéro.</small>
         </div>
       )}
       <div className="gps-dashboard" aria-live="polite">
@@ -440,9 +443,17 @@ export default function NavigationMode({
               className="complete-step"
               aria-label={`Valider l’étape ${stepIndex + 1} : ${currentStep.kind} ${currentStep.place}`}
               onClick={completeCurrentStep}
-              disabled={!active || movementStatus !== "À l’arrêt"}
+              disabled={!canValidateCurrentStep}
             >
-              {movementStatus === "À l’arrêt" ? "Valider cette étape et passer à la suivante" : "Validation disponible uniquement à l'arrêt"}
+              {movementStatus !== "À l’arrêt"
+                ? "Validation disponible uniquement à l'arrêt"
+                : isTimedStop && !insideDeliveryZone
+                  ? "En attente de proximité du lieu"
+                  : isTimedStop && !timerReady
+                    ? "Validation disponible après 5 minutes d'arrêt"
+                    : isDepotStep && !insideDeliveryZone
+                      ? "Validation disponible à proximité du dépôt"
+                      : "Valider cette étape et passer à la suivante"}
             </button>
           </div>
         </div>
@@ -502,7 +513,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité et le chronomètre sont des indications GPS approximatives. Le chronomètre est lancé manuellement uniquement à l'arrêt ; tout mouvement ou signal GPS imprécis l'annule et le remet à zéro. Il ne valide jamais une étape et ne fait pas avancer la tournée. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Le compte à rebours passif démarre après confirmation d’un arrêt dans la zone d’un chargement ou d’une livraison ; tout mouvement ou signal GPS imprécis l’annule et le remet à zéro. Il ne valide jamais une étape et ne fait pas avancer la tournée. Toute validation reste manuelle et n’est proposée qu’à l’arrêt, après les 5 minutes sur un chargement ou une livraison. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
