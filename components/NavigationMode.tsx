@@ -6,7 +6,7 @@ import RouteMap from "@/components/RouteMap";
 type TourStep = { id: string; kind: string; place: string };
 type Position = { latitude: number; longitude: number };
 
-function distanceMeters(a: Position, b: Position) {
+function normalizePlace(value: string) {\n  return value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");\n}\n\nfunction distanceMeters(a: Position, b: Position) {
   const rad = (value: number) => (value * Math.PI) / 180;
   const dLat = rad(b.latitude - a.latitude);
   const dLon = rad(b.longitude - a.longitude);
@@ -78,30 +78,27 @@ export default function NavigationMode({
         previousFix.current = { position: next, timestamp: result.timestamp };
 
         const step = steps[stepIndex];
-        const normalizePlace = (value: string) => value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-        const matchingMarker = step ? routeMarkers.find((marker) => normalizePlace(marker.name) === normalizePlace(step.place)) : undefined;
+        const wantedPlace = step ? normalizePlace(step.place) : "";
+        const matchingMarker = step ? routeMarkers.find((marker) => {
+          const markerPlace = normalizePlace(marker.name);
+          return markerPlace === wantedPlace || markerPlace.includes(wantedPlace) || wantedPlace.includes(markerPlace);
+        }) : undefined;
         const accuracy = result.coords.accuracy;
-        const insideStop = Boolean(matchingMarker && accuracy <= 30 && distanceMeters(next, { latitude: matchingMarker.coordinate[1], longitude: matchingMarker.coordinate[0] }) <= 100);
-        const elapsedSinceFix = previousTimestamp === null ? Infinity : result.timestamp - previousTimestamp;
-        const stableSpeed = measuredSpeed !== null ? measuredSpeed <= 3.5 : Boolean(previousPosition && elapsedSinceFix > 0 && elapsedSinceFix <= 90000 && distanceMeters(previousPosition, next) <= 12);
-        if (step && insideStop && stableSpeed) {
-          const currentArrival = arrivalCheck.current;
-          if (!currentArrival || currentArrival.stepId !== step.id || result.timestamp - currentArrival.lastAt > 90000 || distanceMeters(currentArrival.anchor, next) > 35) {
-            arrivalCheck.current = { stepId: step.id, startedAt: result.timestamp, anchor: next, lastAt: result.timestamp };
-            setArrivalMessage("Lieu détecté. Vérification du stationnement pendant 5 minutes…");
-          } else {
-            currentArrival.lastAt = result.timestamp;
-            if (result.timestamp - currentArrival.startedAt >= 5 * 60 * 1000) {
-              setCompletedAt((current) => ({ ...current, [step.id]: new Date(result.timestamp).toISOString() }));
-              setStepIndex((index) => Math.min(index + 1, steps.length));
-              setArrivalMessage("Étape validée automatiquement après 5 minutes sur place.");
-              arrivalCheck.current = null;
-            }
-          }
-        } else {
-          arrivalCheck.current = null;
-          if (step && insideStop) setArrivalMessage("Lieu détecté, mais le stationnement n’est pas encore confirmé.");
-          else setArrivalMessage("");
+        const insideZone = Boolean(
+          matchingMarker &&
+          accuracy <= 100 &&
+          distanceMeters(next, { latitude: matchingMarker.coordinate[1], longitude: matchingMarker.coordinate[0] }) <= 10000
+        );
+        setInsideDeliveryZone(insideZone);
+        if (!insideZone && timerStartedAtRef.current !== null) {
+          timerStartedAtRef.current = null;
+          setTimerStartedAt(null);
+          setArrivalMessage("Compte à rebours interrompu : le camion est sorti de la zone de livraison.");
+        }
+        if (timerStartedAtRef.current !== null && measuredSpeed !== null && measuredSpeed > 3.5) {
+          timerStartedAtRef.current = null;
+          setTimerStartedAt(null);
+          setArrivalMessage("Compte à rebours interrompu : un déplacement a été détecté.");
         }
 
         if (measuredSpeed !== null && result.coords.accuracy <= 50) {
@@ -136,6 +133,45 @@ export default function NavigationMode({
   }, [active, onPositionChange, routeMarkers, stepIndex, steps]);
 
   const currentStep = steps[stepIndex];
+  const wantedCurrentPlace = currentStep ? normalizePlace(currentStep.place) : "";
+  const currentDeliveryMarker = currentStep ? routeMarkers.find((marker) => {
+    const markerPlace = normalizePlace(marker.name);
+    return markerPlace === wantedCurrentPlace || markerPlace.includes(wantedCurrentPlace) || wantedCurrentPlace.includes(markerPlace);
+  }) : undefined;
+  const deliveryZone = currentDeliveryMarker
+    ? { center: currentDeliveryMarker.coordinate, radiusMeters: 10000 }
+    : null;
+  const remainingSeconds = timerStartedAt === null
+    ? 300
+    : Math.max(0, 300 - Math.floor((timerNow - timerStartedAt) / 1000));
+  useEffect(() => {
+    if (timerStartedAt === null) return;
+    const interval = window.setInterval(() => {
+      const now = Date.now();
+      setTimerNow(now);
+      if (now - timerStartedAt >= 5 * 60 * 1000) {
+        const step = steps[stepIndex];
+        if (step) {
+          setCompletedAt((current) => ({ ...current, [step.id]: new Date(now).toISOString() }));
+          setStepIndex((index) => Math.min(index + 1, steps.length));
+          setArrivalMessage("Étape validée après les 5 minutes de confirmation.");
+        }
+        timerStartedAtRef.current = null;
+        setTimerStartedAt(null);
+      }
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [timerStartedAt, steps, stepIndex]);
+
+  function startDeliveryTimer() {
+    if (!insideDeliveryZone || movementStatus !== "À l’arrêt" || timerStartedAt !== null) return;
+    const now = Date.now();
+    timerStartedAtRef.current = now;
+    setTimerNow(now);
+    setTimerStartedAt(now);
+    setArrivalMessage("Compte à rebours démarré. Le camion doit rester stationné en sécurité.");
+  }
+
   const mapsUrl =
     currentStep && position
       ? "https://www.google.com/maps/dir/?api=1&origin=" +
@@ -188,7 +224,7 @@ export default function NavigationMode({
         <button type="button" className="navigation-stop" onClick={stopTracking}>Arrêter le suivi GPS</button>
       )}
 
-      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} /></div>}\n\n      <div className="gps-dashboard" aria-live="polite">
+      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} /></div>}\n\n      <div className="gps-dashboard" aria-live="polite">
         <div className="gps-speed">
           <span>VITESSE GPS</span>
           <strong>{speedKmh === null ? "—" : Math.round(speedKmh)}</strong>
@@ -206,6 +242,24 @@ export default function NavigationMode({
         </p>
       )}
       {error && <p className="route-error">{error}</p>}
+      {currentStep && (
+        <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
+          <strong>{insideDeliveryZone ? "Zone de livraison détectée" : "En approche de la livraison"}</strong>
+          <span>{deliveryZone ? "Rayon de 10 km autour de " + currentStep.place : "Repère cartographique de cette ville indisponible."}</span>
+          {timerStartedAt !== null ? (
+            <div className="delivery-countdown" aria-live="polite">
+              <strong>{String(Math.floor(remainingSeconds / 60)).padStart(2, "0")}:{String(remainingSeconds % 60).padStart(2, "0")}</strong>
+              <span>Temps restant avant validation</span>
+              <div className="delivery-countdown-track"><span style={{ width: ((300 - remainingSeconds) / 300 * 100) + "%" }} /></div>
+            </div>
+          ) : (
+            <button type="button" className="delivery-timer-button" onClick={startDeliveryTimer} disabled={!insideDeliveryZone || movementStatus !== "À l’arrêt"}>
+              {insideDeliveryZone ? (movementStatus === "À l’arrêt" ? "Démarrer les 5 minutes (camion stationné)" : "En attente de l’arrêt du camion") : "En attente de l’entrée dans la zone"}
+            </button>
+          )}
+          <small>Zone approximative : le centre de la ville est utilisé, pas l’adresse exacte du site de livraison. Confirmation à démarrer uniquement une fois stationné en sécurité.</small>
+        </div>
+      )}
       {arrivalMessage && <p className="navigation-hint" aria-live="polite">{arrivalMessage}</p>}
 
       {currentStep ? (
@@ -257,7 +311,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La validation automatique nécessite une position GPS précise, un lieu correspondant exactement à l’étape et 5 minutes de stabilité dans un rayon de 100 m. Elle peut échouer si le GPS est imprécis ; vérifie les étapes depuis un endroit sûr. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement du téléphone sont indicatifs.
+        La zone de livraison est estimée à 10 km autour du repère cartographique de la ville. Le chronomètre de 5 minutes doit être lancé uniquement lorsque le camion est stationné en sécurité ; il s’interrompt si le GPS détecte une sortie de zone ou un déplacement. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
