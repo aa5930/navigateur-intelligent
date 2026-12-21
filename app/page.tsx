@@ -218,6 +218,14 @@ export default function Home() {
           event_type: "tour_completed",
           metadata: { tour_id: savedTourId },
         });
+        await fetch("/api/notify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ eventType: "tour_completed", title: "Tournée terminée" }),
+        }).catch(() => undefined);
       }
     }
   }, [savedTourId]);
