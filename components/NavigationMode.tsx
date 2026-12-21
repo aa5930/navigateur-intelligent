@@ -51,6 +51,7 @@ export default function NavigationMode({
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [insideDeliveryZone, setInsideDeliveryZone] = useState(false);
   const [dayFinished, setDayFinished] = useState(false);
+  const dayCompletionStarted = useRef(false);
   const [showTimerTest, setShowTimerTest] = useState(false);
   const [simulatedMovement, setSimulatedMovement] = useState<"moving" | "stopped">("moving");
   const [timerSeconds, setTimerSeconds] = useState(0);
@@ -309,8 +310,11 @@ export default function NavigationMode({
 
   function completeCurrentStep() {
     const step = steps[stepIndex];
-    if (!step || !active || movementStatus !== "À l’arrêt") return;
+    if (!step || !active || movementStatus !== "À l’arrêt" || dayCompletionStarted.current) return;
+    const isFinalDepotReturn = stepIndex === steps.length - 1 &&
+      step.kind === "Retour au dépôt" && insideDeliveryZone;
     const completedTime = new Date().toISOString();
+    if (isFinalDepotReturn) dayCompletionStarted.current = true;
     setCompletedAt((current) => ({ ...current, [step.id]: completedTime }));
     setTimerSource(null);
     setTimerSeconds(0);
@@ -318,7 +322,40 @@ export default function NavigationMode({
     setTimerPaused(false);
     onStepCompleted?.(stepIndex, step, completedTime);
     setStepIndex((index) => Math.min(index + 1, steps.length));
+
+    // La fin de journée est déclenchée dès que le GPS confirme le retour au dépôt
+    // et que la dernière étape est validée, sans demander un clic supplémentaire.
+    if (isFinalDepotReturn) {
+      setActive(false);
+      setExpanded(false);
+      setSpeedKmh(null);
+      setPosition(null);
+      speedSamples.current = [];
+      movingFixes.current = 0;
+      stoppedFixes.current = 0;
+      previousSpeedFix.current = null;
+      setGpsAccuracy(null);
+      setInsideDeliveryZone(false);
+      setLocationStatus("Journée terminée");
+      setMovementStatus("À l’arrêt — journée terminée");
+      setDayFinished(true);
+      onPositionChange(null);
+    }
   }
+
+  useEffect(() => {
+    if (
+      active &&
+      !dayFinished &&
+      !dayCompletionStarted.current &&
+      stepIndex === steps.length - 1 &&
+      currentStep?.kind === "Retour au dépôt" &&
+      insideDeliveryZone &&
+      movementStatus === "À l’arrêt"
+    ) {
+      completeCurrentStep();
+    }
+  }, [active, dayFinished, stepIndex, steps.length, currentStep?.kind, insideDeliveryZone, movementStatus]);
 
   function restartTour() {
     setInsideDeliveryZone(false);
@@ -331,6 +368,7 @@ export default function NavigationMode({
     previousSpeedFix.current = null;
     setGpsAccuracy(null);
     setDayFinished(false);
+    dayCompletionStarted.current = false;
   }
 
   function finishDay() {
