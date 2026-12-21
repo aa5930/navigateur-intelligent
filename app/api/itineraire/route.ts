@@ -94,8 +94,8 @@ export async function POST(request: Request) {
       const normalized = name.toLowerCase();
       const placeAliases: Record<string, string> = {
         "saint-amand": "Saint-Amand-les-Eaux, Nord, France",
-        "carrière de limont-fontaine": "Route de Saint-Rémy-du-Nord, 59330 Limont-Fontaine, France",
-        "carriere de limont-fontaine": "Route de Saint-Remy-du-Nord, 59330 Limont-Fontaine, France",
+        "carrière de limont-fontaine": "Route de St Remy du Nord, 59330 Limont-Fontaine, France",
+        "carriere de limont-fontaine": "Route de St Remy du Nord, 59330 Limont-Fontaine, France",
         "carrière de dompierre": "Dompierre-sur-Helpe, Nord, France",
         "bocahut — haut-lieu (59440)": "Carrière Bocahut, Haut-Lieu, Nord, France",
         "bocahut — glageon (59132)": "Carrière Bocahut, Glageon, Nord, France",
@@ -135,6 +135,25 @@ export async function POST(request: Request) {
         "asphaltex nord — dunkerque (59140)": "Asphaltex Nord, Dunkerque, Nord, France",
         "eqiom — port de dunkerque (59140)": "EQIOM, Port de Dunkerque, Nord, France",
         "feignies": "Feignies, Nord, France",
+        "oscar savreux — le crotoy (80550)": "Le Crotoy, Somme, France",
+        "carrière saison — wailly-beaucamp (62170)": "Wailly-Beaucamp, Pas-de-Calais, France",
+        "carrières blanc — leulinghen-bernes (62250)": "Leulinghen-Bernes, Pas-de-Calais, France",
+        "carrière du griset — ferques (62250)": "Ferques, Pas-de-Calais, France",
+        "stinkal — ferques (62250)": "Ferques, Pas-de-Calais, France",
+        "opale carrières — beuvry (62660)": "Beuvry, Pas-de-Calais, France",
+        "hf valorisation — helfaut (62570)": "Helfaut, Pas-de-Calais, France",
+        "mrbm — courcelles-lès-lens (62950)": "Courcelles-lès-Lens, Pas-de-Calais, France",
+        "dc resources — harnes (62440)": "Harnes, Pas-de-Calais, France",
+        "samin — usine de moru, pontpoint (60700)": "Moru, Pontpoint, Oise, France",
+        "sibelco — secteur lévignen (oise)": "Lévignen, Oise, France",
+        "fulchiron industrielle — saint-rémy-blanzy (02220)": "Saint-Rémy-Blanzy, Aisne, France",
+        "eqiom — plateforme de maizy (02160)": "Maizy, Aisne, France",
+        "les enrobés de la somme — amiens (80000)": "Amiens, Somme, France",
+        "bdn matériaux — carrière de templeuve-en-pévèle (59242)": "Templeuve-en-Pévèle, Nord, France",
+        "dhainaut carrières — flines-lez-raches (59148)": "Flines-lez-Raches, Nord, France",
+        "carrière des rietz — secteur molinghem (pas-de-calais)": "Molinghem, Isbergues, Pas-de-Calais, France",
+        "nexstone — carrière de lihons (80320)": "Lihons, Somme, France",
+        "nexstone — carrière du tillet (60660)": "Cires-lès-Mello, Oise, France",
       };
       const query = name === DEPOT ? name : (placeAliases[normalized] || name + ", Nord, France");
       const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(query);
@@ -174,7 +193,7 @@ export async function POST(request: Request) {
       distanceKm: Math.round(route.distance / 100) / 10,
       durationMinutes: Math.round(route.duration / 60),
       source: "OpenStreetMap / OSRM",
-      note: "Aperçu routier indicatif, sans données de trafic en temps réel.",
+      note: "Aperçu routier indicatif, sans données de trafic en temps réel. Pour certains sites sans adresse précise référencée, le repère correspond à la commune et doit être vérifié avant le départ.",
       speedLimits: speedLimitInfo.items,
       speedLimitNote: speedLimitInfo.note,
     }, { headers: { "Cache-Control": "no-store, max-age=0" } });
