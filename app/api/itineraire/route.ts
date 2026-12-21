@@ -90,8 +90,14 @@ export async function POST(request: Request) {
     }
 
     const coordinates: [number, number][] = [];
+    const geocodeCache = new Map<string, [number, number]>();
     for (const name of names) {
       const normalized = name.toLowerCase();
+      const cachedCoordinate = geocodeCache.get(normalized);
+      if (cachedCoordinate) {
+        coordinates.push(cachedCoordinate);
+        continue;
+      }
       const placeAliases: Record<string, string> = {
         "saint-amand": "Saint-Amand-les-Eaux, Nord, France",
         "carrière de limont-fontaine": "Route de St Remy du Nord, 59330 Limont-Fontaine, France",
@@ -156,18 +162,29 @@ export async function POST(request: Request) {
         "nexstone — carrière du tillet (60660)": "Cires-lès-Mello, Oise, France",
       };
       const query = name === DEPOT ? name : (placeAliases[normalized] || name + ", Nord, France");
-      const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(query);
-      const response = await fetch(url, {
-        cache: "no-store",
-        headers: { "User-Agent": "TrajetOpenRoutePreview/1.0 (route planning; contact via website)" },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!response.ok) throw new Error("Le service de recherche de lieux est temporairement indisponible.");
-      const results = await response.json();
-      if (!Array.isArray(results) || !results[0]) {
-        throw new Error("Lieu introuvable : " + name + ". Vérifie son orthographe ou précise la commune.");
+      const fallbackQuery = normalized === "carrière de limont-fontaine" || normalized === "carriere de limont-fontaine"
+        ? "Limont-Fontaine, Nord, France"
+        : "";
+      const candidates = [query, fallbackQuery].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
+      let found: { lon: string; lat: string } | null = null;
+      for (const candidate of candidates) {
+        const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(candidate);
+        const response = await fetch(url, {
+          cache: "no-store",
+          headers: { "User-Agent": "TrajetOpenRoutePreview/1.0 (route planning; contact via website)" },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error("Le service de recherche de lieux est temporairement indisponible.");
+        const results = await response.json();
+        if (Array.isArray(results) && results[0]) {
+          found = results[0];
+          break;
+        }
       }
-      coordinates.push([Number(results[0].lon), Number(results[0].lat)]);
+      if (!found) throw new Error("Lieu introuvable : " + name + ". Vérifie son orthographe ou précise la commune.");
+      const coordinate: [number, number] = [Number(found.lon), Number(found.lat)];
+      coordinates.push(coordinate);
+      geocodeCache.set(normalized, coordinate);
     }
 
     const coordString = coordinates.map(([lon, lat]) => lon + "," + lat).join(";");
