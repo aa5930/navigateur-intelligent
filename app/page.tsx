@@ -73,6 +73,7 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
 export default function Home() {
   const [stops, setStops] = useState<Stop[]>([]);
   const [rawText, setRawText] = useState("");
+  const [manualText, setManualText] = useState("");
   const [manualCity, setManualCity] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -89,6 +90,26 @@ export default function Home() {
     const waypoints = orderedPlaces.slice(0, -1).map((place) => encodeURIComponent(place)).join("%7C");
     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving${waypoints ? `&waypoints=${waypoints}` : ""}`;
   }, [stops, tourSteps]);
+
+  function handleManualText() {
+    const text = manualText.trim();
+    if (!text) {
+      setMessage("Colle d’abord le texte de ta tournée dans la zone prévue.");
+      return;
+    }
+    const parsed = parsePlan(text);
+    setRawText(text);
+    setPlan(parsed.plan);
+    setTourSteps(parsed.plan.steps);
+    if (parsed.destinations.length) {
+      setStops(parsed.destinations.map((name, index) => ({ id: `manual-${Date.now()}-${index}`, name })));
+      setMessage(`${parsed.destinations.length} destination(s) repérée(s) dans ton texte. Vérifie les étapes avant de créer le trajet.`);
+    } else {
+      setStops([]);
+      setTourSteps([]);
+      setMessage("Je n’ai pas identifié de livraison dans ce texte. Vérifie qu’il contient les noms des destinations, par exemple « livraison BHS Saint-Amand ».");
+    }
+  }
 
   async function handleImage(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -160,7 +181,7 @@ export default function Home() {
 
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> VOTRE ROUTE, PLUS SIMPLE</div>
-        <h1>Une photo.<br /><span>Un itinéraire.</span></h1>
+        <h1>Une photo ou un texte.<br /><span>Un itinéraire.</span></h1>
         <p className="hero-copy">Photographie ton document, récupère les villes et organise ton parcours en quelques instants.</p>
         <div className="hero-art" aria-hidden="true">
           <div className="route-line route-one" /><div className="route-line route-two" />
@@ -179,6 +200,17 @@ export default function Home() {
           <span className="muted">{fileName || "JPG, PNG ou autre image — le texte sera analysé sur ton appareil"}</span>
           {busy && <span className="progress"><span style={{ width: `${progress}%` }} /></span>}
         </label>
+        <div className="text-entry">
+          <div className="section-heading"><div><h3>Ou saisir / coller le texte</h3></div><span className="section-note">Saisie manuelle</span></div>
+          <textarea
+            value={manualText}
+            onChange={(event) => setManualText(event.target.value)}
+            placeholder={`Pour lundi\nDépart 5h\n- livraison BHS Saint-Amand\n(Préchargement CBS)\n- CBS -> BHS Feignies\n- CBS -> BHS Saint-Amand`}
+            rows={7}
+            aria-label="Texte de la tournée"
+          />
+          <button type="button" className="primary-button" onClick={handleManualText}>Analyser le texte</button>
+        </div>
         {message && <p className="notice">{message}</p>}
         {rawText && <details className="ocr-details"><summary>Voir le texte reconnu</summary><pre>{rawText}</pre></details>}
       </section>
