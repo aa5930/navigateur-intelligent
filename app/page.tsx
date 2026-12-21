@@ -136,21 +136,21 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
   // Chaque ligne « carrière -> destination » crée une rotation distincte,
   // même si la même carrière et la même destination reviennent plusieurs fois.
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].replace(/^[-•·\\s]+/, "").trim();
-    const arrowMission = line.match(/^(.+?)\\s*(?:->|→)\\s*(?:BHS\\s+)?(.+)$/i);
+    const line = lines[i].replace(/^[-•·\s]+/, "").trim();
+    const arrowMission = line.match(/^(.+?)\s*(?:->|→)\s*(?:BHS\s+)?(.+)$/i);
     if (arrowMission) {
       const loadingSite = loadingSiteFromLine(arrowMission[1]);
       const city = normalizePlace(arrowMission[2]);
       if (loadingSite && city) {
-        const quantityLine = lines[i + 1]?.replace(/^[-•·\\s]+/, "").trim() ?? "";
-        const detail = /^\\d+\\s*\\/\\s*\\d+$/.test(quantityLine) ? quantityLine : undefined;
+        const quantityLine = lines[i + 1]?.replace(/^[-•·\s]+/, "").trim() ?? "";
+        const detail = /^\d+\s*\\/\s*\d+$/.test(quantityLine) ? quantityLine : undefined;
         addStep("Chargement", loadingSite);
         steps.push({ id: String(steps.length) + "-Livraison-" + city, kind: "Livraison", place: city, ...(detail ? { detail } : {}) });
         destinations.push(city);
         continue;
       }
     }
-    const firstDelivery = line.match(/\\b(?:livraison\\s+)?BHS\\s+(.+)$/i);
+    const firstDelivery = line.match(/\b(?:livraison\s+)?BHS\s+(.+)$/i);
     if (firstDelivery) {
       const city = normalizePlace(firstDelivery[1]);
       addStep("Livraison", city);
@@ -168,6 +168,7 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
     origin: "",
     missions,
     steps,
+    notes: lines.map((line) => line.replace(/^[-•·\s]+/, "").trim()).filter((line) => /^\+\s*(?:tel|t[eé]l[eé]phone)\b/i.test(line)),
   };
   return { destinations: destinations.length ? destinations : fallback, plan };
 }
