@@ -21,5 +21,14 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install --include=dev
+      - name: Dependency audit report
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e "const a=require('./npm-audit.json'); console.log(JSON.stringify(a.metadata?.vulnerabilities ?? {}, null, 2)); for (const [name, issue] of Object.entries(a.vulnerabilities ?? {})) console.log(JSON.stringify({name, severity: issue.severity, direct: issue.isDirect, range: issue.range, fixAvailable: issue.fixAvailable, via: issue.via}, null, 2))"
+      - name: Upload dependency audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: npm-audit.json
       - name: Build Next.js
         run: npm run build
