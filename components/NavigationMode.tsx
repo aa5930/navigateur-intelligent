@@ -128,6 +128,7 @@ export default function NavigationMode({
 
   function stopTracking() {
     setActive(false);
+    setExpanded(false);
     setLocationStatus("Suivi GPS arrêté");
     setMovementStatus("Suivi arrêté");
     setSpeedKmh(null);
