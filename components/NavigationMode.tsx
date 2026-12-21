@@ -182,6 +182,8 @@ export default function NavigationMode({
   }, [active, onPositionChange]);
 
   const currentStep = steps[stepIndex];
+  const displayStepIndex = showTimerTest ? simulationStepIndex : stepIndex;
+  const displayStep = showTimerTest ? steps[simulationStepIndex] : currentStep;
   const wantedCurrentPlace = currentStep ? normalizePlace(currentStep.place) : "";
   const currentDeliveryMarker = currentStep ? routeMarkers.find((marker) => {
     const markerPlace = normalizePlace(marker.name);
@@ -190,7 +192,7 @@ export default function NavigationMode({
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
   const isTimedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
   const canValidateCurrentStep = active && movementStatus === "À l’arrêt" &&
-    (isTimedStop ? insideDeliveryZone && timerReady && timerSource === "gps" : isDepotStep ? insideDeliveryZone : true);
+    (isDepotStep ? insideDeliveryZone : true);
   const deliveryZone = currentDeliveryMarker
     ? { center: currentDeliveryMarker.coordinate, radiusMeters: 500 }
     : null;
@@ -383,7 +385,7 @@ export default function NavigationMode({
         <button type="button" className="navigation-stop" onClick={stopTracking}>Arrêter le suivi GPS</button>
       )}
 
-      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} followCurrentPosition /></div>}
+      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} /></div>}
 
       <div className="timer-test-panel">
         <div className="timer-test-heading">
@@ -462,45 +464,36 @@ export default function NavigationMode({
           <small>La position GPS sert uniquement d’indication. Elle ne valide aucune étape et ne déclenche aucun chronomètre. Vérifier l’adresse exacte et stationner en sécurité avant toute manipulation.</small>
         </div>
       )}
-      {currentStep ? (
+      {displayStep ? (
         <div className="next-step-card">
           <div className="next-step-top">
             <span>PROCHAINE ÉTAPE</span>
-            <span>{stepIndex + 1} / {steps.length}</span>
+            <span>{displayStepIndex + 1} / {steps.length}</span>
           </div>
-          <strong>{currentStep.kind} — {currentStep.place}</strong>
-          <div className="navigation-progress"><span style={{ width: ((stepIndex / steps.length) * 100) + "%" }} /></div>
+          <strong>{displayStep.kind} — {displayStep.place}</strong>
+          <div className="navigation-progress"><span style={{ width: ((displayStepIndex / steps.length) * 100) + "%" }} /></div>
           <div className="navigation-actions">
-            {mapsUrl ? (
+            {showTimerTest ? (
+              <span className="navigation-hint">Progression affichée en mode test — la vraie tournée reste inchangée.</span>
+            ) : mapsUrl ? (
               <a className="navigation-maps-link" href={mapsUrl} target="_blank" rel="noreferrer">
                 Ouvrir le guidage Google Maps ↗
               </a>
             ) : (
               <span className="navigation-hint">Démarre le GPS pour lancer le guidage vers cette étape.</span>
             )}
-            {isTimedStop ? (
-              <p className="navigation-hint">
-                {timerReady
-                  ? "Les 5 minutes sont écoulées : passage automatique en cours."
-                  : "Cette étape avancera automatiquement après 5 minutes d’arrêt confirmé dans un rayon de 500 m du lieu."}
-              </p>
-            ) : (
-              <button
-                type="button"
-                className="complete-step"
-                aria-label={`Valider l’étape ${stepIndex + 1} : ${currentStep.kind} ${currentStep.place}`}
-                onClick={completeCurrentStep}
-                disabled={!canValidateCurrentStep}
-              >
-                {movementStatus !== "À l’arrêt"
-                  ? "Validation disponible uniquement à l'arrêt"
-                  : isDepotStep && !insideDeliveryZone
-                    ? "Validation disponible à proximité du dépôt"
-                    : "Valider cette étape et passer à la suivante"}
-              </button>
+            {showTimerTest ? null : (
+              <>
+                {isTimedStop && <p className="navigation-hint">Le passage automatique est prévu après 5 minutes d’arrêt confirmé. Le conducteur peut aussi valider manuellement cette étape lorsqu’il est à l’arrêt.</p>}
+                <button type="button" className="complete-step" aria-label="Valider manuellement l’étape en cours" onClick={completeCurrentStep} disabled={!canValidateCurrentStep}>
+                  {movementStatus !== "À l’arrêt" ? "Validation disponible uniquement à l’arrêt" : isDepotStep && !insideDeliveryZone ? "Validation disponible à proximité du dépôt" : "Valider manuellement et passer à la suivante"}
+                </button>
+              </>
             )}
           </div>
         </div>
+      ) : showTimerTest ? (
+        <div className="tour-finished"><strong>Toutes les étapes de test sont validées !</strong><p>La tournée réelle n’a pas été modifiée.</p></div>
       ) : steps.length > 0 ? (
         <div className="tour-finished">
           <strong>Bravo, toutes les étapes sont validées !</strong>
