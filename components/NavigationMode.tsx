@@ -44,7 +44,10 @@ export default function NavigationMode({
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
   const previousFix = useRef<{ position: Position; timestamp: number } | null>(null);
   const movingFixes = useRef(0);
-  const arrivalCheck = useRef<{ stepId: string; startedAt: number; anchor: Position; lastAt: number } | null>(null);
+  const [insideDeliveryZone, setInsideDeliveryZone] = useState(false);
+  const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null);
+  const timerStartedAtRef = useRef<number | null>(null);
+  const [timerNow, setTimerNow] = useState(Date.now());
   const [arrivalMessage, setArrivalMessage] = useState("");
 
   useEffect(() => {
@@ -85,7 +88,7 @@ export default function NavigationMode({
         const wantedPlace = step ? normalizePlace(step.place) : "";
         const matchingMarker = step ? routeMarkers.find((marker) => {
           const markerPlace = normalizePlace(marker.name);
-          return markerPlace === wantedPlace || markerPlace.includes(wantedPlace) || wantedPlace.includes(markerPlace);
+          return Boolean(markerPlace && wantedPlace && (markerPlace === wantedPlace || markerPlace.includes(wantedPlace) || wantedPlace.includes(markerPlace)));
         }) : undefined;
         const accuracy = result.coords.accuracy;
         const insideZone = Boolean(
@@ -140,7 +143,7 @@ export default function NavigationMode({
   const wantedCurrentPlace = currentStep ? normalizePlace(currentStep.place) : "";
   const currentDeliveryMarker = currentStep ? routeMarkers.find((marker) => {
     const markerPlace = normalizePlace(marker.name);
-    return markerPlace === wantedCurrentPlace || markerPlace.includes(wantedCurrentPlace) || wantedCurrentPlace.includes(markerPlace);
+    return Boolean(markerPlace && wantedCurrentPlace && (markerPlace === wantedCurrentPlace || markerPlace.includes(wantedCurrentPlace) || wantedCurrentPlace.includes(markerPlace)));
   }) : undefined;
   const deliveryZone = currentDeliveryMarker
     ? { center: currentDeliveryMarker.coordinate, radiusMeters: 10000 }
@@ -210,7 +213,9 @@ export default function NavigationMode({
     setSpeedKmh(null);
     previousFix.current = null;
     movingFixes.current = 0;
-    arrivalCheck.current = null;
+    timerStartedAtRef.current = null;
+    setTimerStartedAt(null);
+    setInsideDeliveryZone(false);
     setArrivalMessage("");
     onPositionChange(null);
   }
