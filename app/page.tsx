@@ -1,11 +1,11 @@
 "use client";
 
-import { ChangeEvent, useMemo, useState } from "react";
+import { ChangeEvent, useEffect, useMemo, useState } from "react";
 import Tesseract from "tesseract.js";
 
 type Stop = { id: string; name: string };
 type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
-type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
+type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };\ntype TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 
 const DEPOT_ADDRESS = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
@@ -78,6 +78,30 @@ export default function Home() {
   const [fileName, setFileName] = useState("");
   const [plan, setPlan] = useState<ParsedPlan | null>(null);
   const [tourSteps, setTourSteps] = useState<TourStep[]>([]);
+  const [traffic, setTraffic] = useState<TrafficData | null>(null);
+  const [trafficError, setTrafficError] = useState("");
+  const [trafficLoading, setTrafficLoading] = useState(false);
+
+  async function refreshTraffic() {
+    setTrafficLoading(true);
+    try {
+      const response = await fetch("/api/trafic", { cache: "no-store" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Flux trafic indisponible");
+      setTraffic(data as TrafficData);
+      setTrafficError("");
+    } catch (error) {
+      setTrafficError(error instanceof Error ? error.message : "Impossible de charger le trafic.");
+    } finally {
+      setTrafficLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    refreshTraffic();
+    const interval = window.setInterval(refreshTraffic, 180000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const mapsUrl = useMemo(() => {
     const orderedPlaces = tourSteps.length ? tourSteps.map((step) => step.place) : stops.map((stop) => stop.name);
@@ -237,7 +261,22 @@ export default function Home() {
         <a className={mapsUrl ? "primary-button" : "primary-button disabled"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
           <span>Créer mon trajet dans Google Maps</span><span className="button-arrow">↗</span>
         </a>
-        <div className="traffic-card"><span className="traffic-icon">⌁</span><div><strong>Surveillance du trafic</strong><p>Le suivi automatique et les alertes de bouchons seront activés après connexion à un fournisseur de trafic en temps réel.</p></div><span className="coming">À VENIR</span></div>
+        <div className="traffic-card traffic-live">
+          <span className="traffic-icon">⌁</span>
+          <div className="traffic-content">
+            <strong>Trafic en direct — Lille et alentours</strong>
+            {trafficLoading && !traffic && <p>Connexion aux données gratuites de Bison Futé…</p>}
+            {traffic && <>
+              <p className="traffic-status"><span className={`traffic-dot traffic-${traffic.status}`} />État dominant : <strong>{traffic.label}</strong></p>
+              <p>{Object.entries(traffic.counts).map(([label, count]) => `${label} : ${count}`).join(" · ")}</p>
+              <p>{traffic.total} mesures reçues · Actualisation automatique toutes les 3 minutes.</p>
+              {traffic.publicationTime && <p>Publication : {new Date(traffic.publicationTime).toLocaleString("fr-FR")}</p>}
+            </>}
+            {trafficError && <p>{trafficError}. Réessaie dans un instant.</p>}
+            <p className="traffic-source">Source : Bison Futé · données ouvertes. Couverture limitée au réseau suivi autour de Lille.</p>
+          </div>
+          <button type="button" className="traffic-refresh" onClick={refreshTraffic} disabled={trafficLoading}>{trafficLoading ? "…" : "Actualiser"}</button>
+        </div>
       </section>
 
       <footer><span>trajet<span className="brand-dot">.</span></span><span>Conçu pour préparer la route sereinement.</span></footer>
