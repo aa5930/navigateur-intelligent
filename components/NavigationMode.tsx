@@ -143,7 +143,7 @@ export default function NavigationMode({
           <span className="navigation-kicker">MODE GPS + TOURNÉE</span>
           <h3>Suivre ma tournée</h3>
         </div>
-        <span className={active ? "gps-state gps-on" : "gps-state"}>{active ? "GPS actif" : "En pause"}</span>
+        <div className="navigation-heading-actions"><span className={active ? "gps-state gps-on" : "gps-state"}>{active ? "GPS actif" : "En pause"}</span>{expanded && <button type="button" className="navigation-collapse" onClick={() => setExpanded(false)}>Réduire ↓</button>}</div>
       </div>
 
       {!active ? (
