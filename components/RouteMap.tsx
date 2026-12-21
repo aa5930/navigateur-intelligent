@@ -8,12 +8,14 @@ type Props = {
   geometry: [number, number][];
   markers: { name: string; kind: string; coordinate: [number, number] }[];
   currentPosition?: Position | null;
+  deliveryZone?: { center: [number, number]; radiusMeters: number } | null;
 };
 
 export default function RouteMap({
   geometry,
   markers,
   currentPosition,
+  deliveryZone,
 }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
