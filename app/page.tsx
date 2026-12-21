@@ -5,7 +5,8 @@ import Tesseract from "tesseract.js";
 
 type Stop = { id: string; name: string };
 type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
-type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };\ntype TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
+type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
+type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 
 const DEPOT_ADDRESS = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
