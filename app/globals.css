@@ -120,10 +120,6 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 
 .gps-dashboard{display:grid;grid-template-columns: minmax(110px,.8fr) minmax(0,1.2fr);gap:10px;margin-top:12px}
 .gps-speed,.gps-motion{min-width:0;padding:13px;border-radius:11px;background:#14263a;border:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;gap:4px}
-.gps-distance{grid-column:1/-1;min-width:0;padding:12px 13px;border-radius:11px;background:#102238;border:1px solid rgba(168,240,120,.2);display:flex;flex-direction:column;gap:5px}
-.gps-distance>span{font-size:8px;letter-spacing:1px;font-weight:800;color:var(--muted)}
-.gps-distance strong{font:800 24px Manrope;line-height:1.15;color:var(--accent);font-variant-numeric:tabular-nums}
-.gps-distance small{font-size:9px;line-height:1.4;color:var(--muted)}
 .gps-speed>span,.gps-motion>span{font-size:8px;letter-spacing:1px;font-weight:800;color:var(--muted)}
 .gps-speed strong{font:800 36px Manrope;line-height:1;color:var(--accent);font-variant-numeric:tabular-nums}
 .gps-speed small,.gps-motion small{font-size:9px;color:var(--muted)}
