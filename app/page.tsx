@@ -154,7 +154,7 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
   }
 
   const uniqueCandidates = lines.flatMap((line) => line.match(/\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+(?:[ -][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+){0,2}\b/g) ?? []);
-  const fallback = [...new Set(uniqueCandidates.map(normalizePlace).filter((name) => name.length > 2 && !/^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche)$/i.test(name)))];
+  const fallback = [...new Set(uniqueCandidates.map(normalizePlace).filter((name) => name.length > 2 && !/^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche|D[eé]part|Livraison|Chargement|Pr[eé]chargement|BHS|CBS|T[eé]l|T[eé]l[eé]phone|Pour)$/i.test(name)))];
   const plan: ParsedPlan = {
     day: dayMatch ? dayMatch[1].charAt(0).toUpperCase() + dayMatch[1].slice(1).toLowerCase() : "",
     departure: timeMatch ? timeMatch[1] + "h" + (timeMatch[2] || "") : "",
