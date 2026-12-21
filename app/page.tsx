@@ -322,7 +322,7 @@ export default function Home() {
           <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} />
           <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
           <p className="map-note">{routePreview.note} Calcul basé sur OpenStreetMap / OSRM.</p>
-          <NavigationMode steps={navigationSteps} onPositionChange={handleGpsPosition} />
+          <NavigationMode steps={navigationSteps} onPositionChange={handleGpsPosition} routeGeometry={routePreview.geometry} routeMarkers={routeMarkers} />
         </>}
         <a className={mapsUrl ? "primary-button maps-button" : "primary-button disabled maps-button"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
           <span>Ouvrir la navigation dans Google Maps</span><span className="button-arrow">↗</span>
