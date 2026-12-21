@@ -45,6 +45,10 @@ export default function NavigationMode({
   const speedSamples = useRef<number[]>([]);
   const movingFixes = useRef(0);
   const stoppedFixes = useRef(0);
+  const [distanceKm, setDistanceKm] = useState(0);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const distanceTotalMeters = useRef(0);
+  const distanceAnchor = useRef<(Position & { accuracy: number; timestamp: number }) | null>(null);
   const [insideDeliveryZone, setInsideDeliveryZone] = useState(false);
   const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null);
   const timerStartedAtRef = useRef<number | null>(null);
@@ -71,9 +75,9 @@ export default function NavigationMode({
         setPosition(next);
         onPositionChange(next);
 
-        // N'utilise que la vitesse fournie directement par le GPS.
-        // Calculer une vitesse entre deux coordonnées amplifie la dérive GPS
-        // et peut afficher plusieurs km/h alors que le véhicule est immobile.
+        // Le compteur de distance n'accepte que des relevés GPS récents et suffisamment précis.
+        const accuracy = result.coords.accuracy;
+        setGpsAccuracy(Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null);
         const gpsSpeed = result.coords.speed;
         const measuredSpeed = typeof gpsSpeed === "number" && Number.isFinite(gpsSpeed) && gpsSpeed >= 0
           ? gpsSpeed * 3.6
@@ -85,7 +89,6 @@ export default function NavigationMode({
           const markerPlace = normalizePlace(marker.name);
           return Boolean(markerPlace && wantedPlace && (markerPlace === wantedPlace || markerPlace.includes(wantedPlace) || wantedPlace.includes(markerPlace)));
         }) : undefined;
-        const accuracy = result.coords.accuracy;
         const insideZone = Boolean(
           matchingMarker &&
           accuracy <= 100 &&
@@ -103,33 +106,73 @@ export default function NavigationMode({
           setArrivalMessage("Compte à rebours interrompu : un déplacement a été détecté.");
         }
 
-        if (measuredSpeed !== null && result.coords.accuracy <= 25) {
+        if (measuredSpeed !== null && Number.isFinite(accuracy) && accuracy <= 25) {
           const sample = Math.max(0, Math.min(250, measuredSpeed));
           speedSamples.current = [...speedSamples.current, sample].slice(-5);
           const sortedSamples = [...speedSamples.current].sort((a, b) => a - b);
           const filteredSpeed = sortedSamples[Math.floor(sortedSamples.length / 2)];
-          // Petite vitesse = bruit GPS possible : on confirme sur plusieurs relevés.
+          // La vitesse est confirmée sur plusieurs relevés avant d'autoriser le cumul kilométrique.
           if (filteredSpeed >= 5) {
             movingFixes.current += 1;
             stoppedFixes.current = 0;
           } else if (filteredSpeed <= 2.5) {
             stoppedFixes.current += 1;
             movingFixes.current = 0;
+          } else {
+            movingFixes.current = 0;
+            stoppedFixes.current = 0;
           }
+
+          const currentFix = {
+            ...next,
+            accuracy,
+            timestamp: Number.isFinite(result.timestamp) ? result.timestamp : Date.now(),
+          };
+          if (filteredSpeed < 5 || movingFixes.current < 2) {
+            // À l'arrêt, en mouvement incertain ou pendant la confirmation : on recale
+            // la référence pour que la dérive GPS ne s'ajoute jamais au kilométrage.
+            distanceAnchor.current = currentFix;
+          } else {
+            const anchor = distanceAnchor.current;
+            if (anchor) {
+              const elapsedSeconds = (currentFix.timestamp - anchor.timestamp) / 1000;
+              const travelledMeters = distanceMeters(anchor, currentFix);
+              const minimumMovement = Math.min(12, Math.max(5, (accuracy + anchor.accuracy) * 0.25));
+              const impliedSpeed = elapsedSeconds > 0 ? travelledMeters / elapsedSeconds : Infinity;
+              if (
+                elapsedSeconds >= 1 &&
+                elapsedSeconds <= 30 &&
+                travelledMeters >= minimumMovement &&
+                impliedSpeed <= 45
+              ) {
+                distanceTotalMeters.current += travelledMeters;
+                setDistanceKm(distanceTotalMeters.current / 1000);
+                distanceAnchor.current = currentFix;
+              } else if (elapsedSeconds <= 0 || elapsedSeconds > 30 || impliedSpeed > 45) {
+                // Après une coupure ou un saut GPS, on repart d'une nouvelle référence
+                // sans ajouter le déplacement douteux.
+                distanceAnchor.current = currentFix;
+              }
+            } else {
+              distanceAnchor.current = currentFix;
+            }
+          }
+
           const displaySpeed = filteredSpeed <= 2.5 ? 0 : filteredSpeed;
           setSpeedKmh(displaySpeed);
           if (movingFixes.current >= 2) setMovementStatus("En déplacement");
           else if (stoppedFixes.current >= 3) setMovementStatus("À l’arrêt");
           else if (filteredSpeed > 2.5) setMovementStatus("Mouvement possible — confirmation GPS");
+          setLocationStatus("GPS actualisé · précision ±" + Math.round(accuracy) + " m");
         } else {
           speedSamples.current = [];
           movingFixes.current = 0;
           stoppedFixes.current = 0;
+          distanceAnchor.current = null;
           setSpeedKmh(null);
           setMovementStatus("Vitesse GPS indisponible ou signal imprécis");
+          setLocationStatus("Position reçue, mais précision insuffisante pour le kilométrage");
         }
-
-        setLocationStatus("Position GPS actualisée");
         setError("");
       },
       (geoError) => {
@@ -141,8 +184,15 @@ export default function NavigationMode({
               : "La recherche GPS a expiré. Réessaie dans un endroit dégagé.";
         setError(message);
         setLocationStatus("GPS indisponible");
+        speedSamples.current = [];
+        movingFixes.current = 0;
+        stoppedFixes.current = 0;
+        distanceAnchor.current = null;
+        setSpeedKmh(null);
+        setGpsAccuracy(null);
+        setMovementStatus("Position GPS indisponible");
       },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
@@ -213,6 +263,10 @@ export default function NavigationMode({
     setInsideDeliveryZone(false);
     setStepIndex(0);
     setCompletedAt({});
+    distanceTotalMeters.current = 0;
+    distanceAnchor.current = null;
+    setDistanceKm(0);
+    setGpsAccuracy(null);
     setDayFinished(false);
   }
 
@@ -238,6 +292,8 @@ export default function NavigationMode({
     speedSamples.current = [];
     movingFixes.current = 0;
     stoppedFixes.current = 0;
+    distanceAnchor.current = null;
+    setGpsAccuracy(null);
     timerStartedAtRef.current = null;
     setTimerStartedAt(null);
     setInsideDeliveryZone(false);
@@ -274,7 +330,12 @@ export default function NavigationMode({
         <div className="gps-motion">
           <span>ÉTAT DU DÉPLACEMENT</span>
           <strong>{movementStatus}</strong>
-          <small>{locationStatus}</small>
+          <small>{gpsAccuracy === null ? locationStatus : "Précision GPS : ±" + Math.round(gpsAccuracy) + " m"}</small>
+        </div>
+        <div className="gps-distance">
+          <span>KILOMÉTRAGE GPS DE LA TOURNÉE</span>
+          <strong>{distanceKm.toFixed(2)} km</strong>
+          <small>Cumul estimatif · les points imprécis et les sauts GPS sont ignorés</small>
         </div>
       </div>
       {position && (
