@@ -187,7 +187,7 @@ export default function NavigationMode({
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
   const isTimedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
   const canValidateCurrentStep = active && movementStatus === "À l’arrêt" &&
-    (isTimedStop ? insideDeliveryZone && timerReady : isDepotStep ? insideDeliveryZone : true);
+    (isTimedStop ? insideDeliveryZone && timerReady && timerSource === "gps" : isDepotStep ? insideDeliveryZone : true);
   const deliveryZone = currentDeliveryMarker
     ? { center: currentDeliveryMarker.coordinate, radiusMeters: isDepotStep ? 500 : 10000 }
     : null;
