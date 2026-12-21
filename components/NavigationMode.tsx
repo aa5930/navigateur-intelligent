@@ -184,11 +184,16 @@ export default function NavigationMode({
   function completeCurrentStep() {
     const step = steps[stepIndex];
     if (!step) return;
+    timerStartedAtRef.current = null;
+    setTimerStartedAt(null);
     setCompletedAt((current) => ({ ...current, [step.id]: new Date().toISOString() }));
     setStepIndex((index) => Math.min(index + 1, steps.length));
   }
 
   function restartTour() {
+    timerStartedAtRef.current = null;
+    setTimerStartedAt(null);
+    setInsideDeliveryZone(false);
     setStepIndex(0);
     setCompletedAt({});
   }
