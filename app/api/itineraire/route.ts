@@ -5,6 +5,78 @@ type InputStop = { kind?: string; place: string };
 
 const DEPOT = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
+type SpeedLimitItem = { road: string; value: string };
+
+function pointToSegmentMeters(point: [number, number], a: [number, number], b: [number, number]) {
+  const lat = (point[1] * Math.PI) / 180;
+  const scaleX = 111320 * Math.cos(lat);
+  const scaleY = 110540;
+  const px = point[0] * scaleX, py = point[1] * scaleY;
+  const ax = a[0] * scaleX, ay = a[1] * scaleY;
+  const bx = b[0] * scaleX, by = b[1] * scaleY;
+  const dx = bx - ax, dy = by - ay;
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+async function readRouteSpeedLimits(routeCoordinates: [number, number][]): Promise<{ items: SpeedLimitItem[]; note: string }> {
+  try {
+    const sampleCount = Math.min(45, routeCoordinates.length);
+    const samples = Array.from({ length: sampleCount }, (_, index) =>
+      routeCoordinates[Math.round(index * (routeCoordinates.length - 1) / Math.max(1, sampleCount - 1))]
+    );
+    const clauses = samples.map(([lon, lat]) =>
+      `way(around:25,${lat},${lon})["highway"]["maxspeed"];`
+    ).join("\n");
+    const query = `[out:json][timeout:8];(\n${clauses}\n);out tags geom;`;
+    const response = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=UTF-8" },
+      body: query,
+      cache: "no-store",
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!response.ok) throw new Error("OpenStreetMap indisponible");
+    const data = await response.json();
+    const found = new Map<string, SpeedLimitItem>();
+    for (const way of (data.elements || [])) {
+      const raw = String(way.tags?.maxspeed || "").trim();
+      if (!raw || !/^\d+(?:[.,]\d+)?(?:\s*(?:km\/h|mph))?(?:\s*;\s*\d+(?:[.,]\d+)?(?:\s*(?:km\/h|mph))?)*$/i.test(raw)) continue;
+      const geometry = (way.geometry || []).map((p: { lon: number; lat: number }) => [p.lon, p.lat] as [number, number]);
+      if (geometry.length < 2) continue;
+      let nearest = Infinity;
+      for (const sample of samples) {
+        for (let i = 0; i < geometry.length - 1; i++) {
+          nearest = Math.min(nearest, pointToSegmentMeters(sample, geometry[i], geometry[i + 1]));
+          if (nearest <= 25) break;
+        }
+        if (nearest <= 25) break;
+      }
+      if (nearest > 25) continue;
+      const road = String(way.tags?.name || way.tags?.ref || "Route sans nom").slice(0, 80);
+      const value = raw.split(";").map((part: string) => {
+        const cleaned = part.trim().replace(",", ".");
+        return /mph$/i.test(cleaned) ? cleaned : cleaned.replace(/\s*km\/h$/i, "") + " km/h";
+      }).join(" / ");
+      found.set(raw + "|" + road, { road, value });
+    }
+    const items = [...found.values()].slice(0, 12);
+    return {
+      items,
+      note: items.length
+        ? "Valeurs cartographiques OpenStreetMap repérées à proximité du tracé. Elles peuvent être incomplètes ou obsolètes."
+        : "Aucune limitation exploitable n’a été trouvée dans les données cartographiques pour ce parcours.",
+    };
+  } catch {
+    return {
+      items: [],
+      note: "Données de limitations momentanément indisponibles. Aucune valeur n’a été estimée.",
+    };
+  }
+}
+
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -51,6 +123,8 @@ export async function POST(request: Request) {
       throw new Error("Aucun itinéraire routier trouvé entre ces étapes.");
     }
 
+    const speedLimitInfo = await readRouteSpeedLimits(route.geometry.coordinates as [number, number][]);
+
     return Response.json({
       depot: { name: DEPOT, coordinate: coordinates[0] },
       stops: stops.map((stop, index) => ({
@@ -63,6 +137,8 @@ export async function POST(request: Request) {
       durationMinutes: Math.round(route.duration / 60),
       source: "OpenStreetMap / OSRM",
       note: "Aperçu routier indicatif, sans données de trafic en temps réel.",
+      speedLimits: speedLimitInfo.items,
+      speedLimitNote: speedLimitInfo.note,
     }, { headers: { "Cache-Control": "no-store, max-age=0" } });
   } catch (error) {
     return Response.json(
