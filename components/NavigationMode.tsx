@@ -57,6 +57,9 @@ export default function NavigationMode({
   const [timerSource, setTimerSource] = useState<"gps" | "simulation" | null>(null);
   const [timerReady, setTimerReady] = useState(false);
   const [timerPaused, setTimerPaused] = useState(false);
+  const [simulationStepIndex, setSimulationStepIndex] = useState(0);
+  const [simulationCompletedCount, setSimulationCompletedCount] = useState(0);
+  const [simulationMessage, setSimulationMessage] = useState("");
 
   useEffect(() => {
     if (!active) return;
@@ -226,6 +229,24 @@ export default function NavigationMode({
   }, [active, insideDeliveryZone, movementStatus, showTimerTest, timerSource, timerReady, currentStep?.kind]);
 
   useEffect(() => {
+    if (!showTimerTest || timerSource !== "simulation" || !timerReady || simulatedMovement !== "stopped") return;
+    const testStep = steps[simulationStepIndex];
+    if (!testStep) {
+      setSimulationMessage("Toutes les étapes de test ont été parcourues.");
+      setTimerSource(null);
+      setTimerReady(false);
+      return;
+    }
+    setSimulationCompletedCount((count) => count + 1);
+    setSimulationMessage("Étape de test validée automatiquement : " + testStep.kind + " — " + testStep.place);
+    setSimulationStepIndex((index) => Math.min(index + 1, steps.length));
+    setTimerSource(null);
+    setTimerSeconds(0);
+    setTimerReady(false);
+    setTimerPaused(false);
+  }, [showTimerTest, timerSource, timerReady, simulatedMovement, simulationStepIndex, steps]);
+
+  useEffect(() => {
     if (!timerReady || timerSource !== "gps" || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt" || showTimerTest || !isTimedStop) return;
     // Validation automatique uniquement pour un arrêt réel, confirmé par GPS.
     completeCurrentStep();
@@ -247,6 +268,8 @@ export default function NavigationMode({
 
   function startSimulationStop() {
     setShowTimerTest(true);
+    if (simulationCompletedCount === 0 && simulationStepIndex === 0) setSimulationStepIndex(stepIndex);
+    setSimulationMessage("");
     setSimulatedMovement("stopped");
     setTimerSource("simulation");
     setTimerSeconds(300);
@@ -264,6 +287,9 @@ export default function NavigationMode({
 
   function resetTimerSimulation() {
     setSimulatedMovement("moving");
+    setSimulationStepIndex(stepIndex);
+    setSimulationCompletedCount(0);
+    setSimulationMessage("");
     setTimerSource(null);
     setTimerSeconds(0);
     setTimerReady(false);
@@ -368,7 +394,15 @@ export default function NavigationMode({
         </div>
         {showTimerTest && (
           <div className="timer-test-content">
-            <p>Simulation indépendante du GPS réel : teste le camion à l'arrêt puis son redémarrage, sans déplacer le véhicule.</p>
+            <p>Simulation indépendante du GPS réel : le test valide automatiquement une étape de démonstration après 5 minutes, puis affiche la suivante, sans modifier la vraie tournée ni son historique.</p>
+            <div className="timer-test-status">
+              <span>Étape de test</span>
+              <strong>{steps[simulationStepIndex] ? `${steps[simulationStepIndex].kind} — ${steps[simulationStepIndex].place}` : "Toutes les étapes de test sont terminées"}</strong>
+            </div>
+            <div className="timer-test-status">
+              <span>Étapes validées en test</span>
+              <strong>{simulationCompletedCount}</strong>
+            </div>
             <div className="timer-test-status">
               <span>Camion simulé</span>
               <strong>{simulatedMovement === "moving" ? "En déplacement" : "À l'arrêt"}</strong>
@@ -385,7 +419,7 @@ export default function NavigationMode({
               <button type="button" onClick={() => setTimerSeconds((seconds) => { const next = Math.max(0, seconds - 60); if (next === 0 && timerSource === "simulation") setTimerReady(true); return next; })} disabled={timerSource !== "simulation" || timerReady}>Avancer de 1 minute</button>
               <button type="button" onClick={resetTimerSimulation}>Réinitialiser</button>
             </div>
-            {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées : le test est terminé. Aucune étape réelle n'a été validée.</p>}
+            {simulationMessage && <p className="timer-ready-message">{simulationMessage}</p>}
           </div>
         )}
       </div>
