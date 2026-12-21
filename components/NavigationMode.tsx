@@ -238,6 +238,7 @@ export default function NavigationMode({
 
   function stopTracking() {
     setActive(false);
+    setPosition(null);
     setExpanded(false);
     setLocationStatus("Suivi GPS arrêté");
     setMovementStatus("Suivi arrêté");
@@ -269,7 +270,7 @@ export default function NavigationMode({
         <button type="button" className="navigation-stop" onClick={stopTracking}>Arrêter le suivi GPS</button>
       )}
 
-      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} /></div>}
+      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} followCurrentPosition /></div>}
 
       <div className="gps-dashboard" aria-live="polite">
         <div className="gps-speed">
