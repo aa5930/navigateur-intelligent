@@ -18,13 +18,14 @@ export default function RouteMap({ geometry, markers }: Props) {
     async function draw() {
       const L = await import("leaflet");
       if (cancelled || !element.current) return;
-      map = L.map(element.current, { scrollWheelZoom: false });
+      const activeMap = L.map(element.current, { scrollWheelZoom: false });
+      map = activeMap;
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
-      }).addTo(map);
+      }).addTo(activeMap);
       const latLngs = geometry.map(([lon, lat]) => [lat, lon] as [number, number]);
-      const line = L.polyline(latLngs, { color: "#a8f078", weight: 5, opacity: 0.9 }).addTo(map);
+      const line = L.polyline(latLngs, { color: "#a8f078", weight: 5, opacity: 0.9 }).addTo(activeMap);
       markers.forEach((marker, index) => {
         const [lon, lat] = marker.coordinate;
         const isDepot = index === 0;
@@ -34,10 +35,10 @@ export default function RouteMap({ geometry, markers }: Props) {
           weight: 2,
           fillColor: isDepot ? "#a8f078" : marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
           fillOpacity: 1,
-        }).addTo(map);
+        }).addTo(activeMap);
         circle.bindPopup("<strong>" + (isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + marker.name.replace(/[&<>"]/g, ""));
       });
-      map.fitBounds(line.getBounds(), { padding: [24, 24] });
+      activeMap.fitBounds(line.getBounds(), { padding: [24, 24] });
     }
     draw();
     return () => { cancelled = true; map?.remove(); };
