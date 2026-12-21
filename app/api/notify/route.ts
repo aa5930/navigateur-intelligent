@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
-const allowedEvents = new Set(["login", "tour_created"]);
+const allowedEvents = new Set(["login", "tour_created", "tour_completed"]);
 
 export async function POST(request: Request) {
   const authorization = request.headers.get("authorization") ?? "";
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   }
 
   const title = typeof body?.title === "string" ? body.title.slice(0, 120) : "";
-  const label = eventType === "login" ? "Connexion à Trajet" : "Nouvelle tournée créée";
+  const label = eventType === "login" ? "Connexion à Trajet" : eventType === "tour_completed" ? "Tournée terminée" : "Nouvelle tournée créée";
   const userEmail = data.user.email ?? "Adresse non communiquée";
   const html = `<h2>${label}</h2><p>Un utilisateur vient d'utiliser Trajet.</p><p><strong>Compte :</strong> ${escapeHtml(userEmail)}</p>${title ? `<p><strong>Tournée :</strong> ${escapeHtml(title)}</p>` : ""}<p>Date : ${new Date().toLocaleString("fr-FR", { timeZone: "Europe/Paris" })}</p>`;
 
@@ -60,11 +60,12 @@ export async function POST(request: Request) {
 }
 
 function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({
+  const replacements: Record<string, string> = {
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
     "'": "&#39;",
-  })[character] ?? character);
+  };
+  return value.replace(/[&<>"']/g, (character) => replacements[character] ?? character);
 }
