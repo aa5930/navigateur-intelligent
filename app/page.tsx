@@ -143,7 +143,7 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
       const city = normalizePlace(arrowMission[2]);
       if (loadingSite && city) {
         const quantityLine = lines[i + 1]?.replace(/^[-•·\s]+/, "").trim() ?? "";
-        const detail = /^\d+\s*\\/\s*\d+$/.test(quantityLine) ? quantityLine : undefined;
+        const detail = /^\d+\s*\/\s*\d+$/.test(quantityLine) ? quantityLine : undefined;
         addStep("Chargement", loadingSite);
         steps.push({ id: String(steps.length) + "-Livraison-" + city, kind: "Livraison", place: city, ...(detail ? { detail } : {}) });
         destinations.push(city);
