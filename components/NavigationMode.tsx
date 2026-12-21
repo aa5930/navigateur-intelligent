@@ -155,7 +155,7 @@ export default function NavigationMode({
           } else if (stoppedFixes.current >= 3) {
             setSpeedKmh(0);
             setMovementStatus("À l’arrêt");
-          } else if (speedKmh === null) {
+          } else {
             setMovementStatus("Mesure GPS en cours de stabilisation");
           }
           setLocationStatus("GPS actualisé · précision ±" + Math.round(accuracy) + " m");
