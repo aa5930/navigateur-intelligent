@@ -171,3 +171,14 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .map-traffic-time{padding:7px 8px;border-radius:9px;background:rgba(11,20,35,.9);color:#d2deea;font-size:9px}
 .map-recenter{pointer-events:auto;margin-left:auto;border:1px solid rgba(168,240,120,.45);border-radius:9px;padding:8px 10px;background:rgba(11,20,35,.95);color:#c7f5a8;font-size:10px;font-weight:800;cursor:pointer;box-shadow:0 2px 12px rgba(0,0,0,.2)}
 .map-traffic-disclaimer{margin:7px 2px 0;color:var(--muted);font-size:9px;line-height:1.4}
+
+
+/* Limitations cartographiques consultables avant le départ */
+.speed-limit-card{margin:14px 0;padding:14px;background:#102238;border:1px solid rgba(168,240,120,.24);border-radius:13px}
+.speed-limit-heading{display:flex;flex-direction:column;gap:4px}
+.speed-limit-heading>strong{font:700 13px Manrope;color:#e5edf5}
+.speed-limit-list{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:8px}
+.speed-limit-list li{display:flex;align-items:center;gap:10px;min-width:0;padding:8px;background:#14263a;border:1px solid var(--line);border-radius:10px;color:#d4deea;font-size:11px}
+.speed-limit-sign{flex:none;min-width:42px;height:42px;padding:0 5px;display:grid;place-items:center;border:4px solid #e34d4d;border-radius:50%;background:#fff;color:#20242a;font:800 13px Manrope;text-align:center}
+.speed-limit-empty,.speed-limit-note,.speed-limit-warning{font-size:10px;line-height:1.5;color:var(--muted);margin:9px 0 0}
+.speed-limit-warning{color:#d0bd8a}
