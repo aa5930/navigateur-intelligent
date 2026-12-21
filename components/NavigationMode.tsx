@@ -192,8 +192,10 @@ export default function NavigationMode({
   }) : undefined;
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
   const isTimedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
-  const canValidateCurrentStep = active && movementStatus === "À l’arrêt" &&
-    (isDepotStep ? insideDeliveryZone : true);
+  // Les étapes ordinaires peuvent être validées par un passager pendant le déplacement.
+  // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
+  const canValidateCurrentStep = active &&
+    (isDepotStep ? movementStatus === "À l’arrêt" && insideDeliveryZone : true);
   const deliveryZone = currentDeliveryMarker
     ? { center: currentDeliveryMarker.coordinate, radiusMeters: 500 }
     : null;
@@ -310,9 +312,12 @@ export default function NavigationMode({
 
   function completeCurrentStep() {
     const step = steps[stepIndex];
-    if (!step || !active || movementStatus !== "À l’arrêt" || dayCompletionStarted.current) return;
+    if (!step || !active || dayCompletionStarted.current) return;
+    const isDepotReturn = step.kind === "Retour au dépôt";
+    // Le retour au dépôt ne peut être confirmé que véhicule arrêté et dans la zone.
+    if (isDepotReturn && (movementStatus !== "À l’arrêt" || !insideDeliveryZone)) return;
     const isFinalDepotReturn = stepIndex === steps.length - 1 &&
-      step.kind === "Retour au dépôt" && insideDeliveryZone;
+      isDepotReturn && insideDeliveryZone;
     const completedTime = new Date().toISOString();
     if (isFinalDepotReturn) dayCompletionStarted.current = true;
     setCompletedAt((current) => ({ ...current, [step.id]: completedTime }));
@@ -522,9 +527,10 @@ export default function NavigationMode({
             )}
             {showTimerTest ? null : (
               <>
-                {isTimedStop && <p className="navigation-hint">Le passage automatique est prévu après 5 minutes d’arrêt confirmé. Le conducteur peut aussi valider manuellement cette étape lorsqu’il est à l’arrêt.</p>}
-                <button type="button" className="complete-step" aria-label="Valider manuellement l’étape en cours" onClick={completeCurrentStep} disabled={!canValidateCurrentStep}>
-                  {movementStatus !== "À l’arrêt" ? "Validation disponible uniquement à l’arrêt" : isDepotStep && !insideDeliveryZone ? "Validation disponible à proximité du dépôt" : "Valider manuellement et passer à la suivante"}
+                {isTimedStop && <p className="navigation-hint">Le passage automatique est prévu après 5 minutes d’arrêt confirmé. À l’arrêt, le conducteur peut valider lui-même. En déplacement, seul un passager doit utiliser le bouton.</p>}
+                {movementStatus !== "À l’arrêt" && !isDepotStep && <p className="navigation-hint">⚠️ Véhicule en mouvement : ne manipule pas l’écran en conduisant. La validation manuelle est réservée au passager.</p>}
+                <button type="button" className="complete-step" aria-label="Valider l’étape en cours" onClick={completeCurrentStep} disabled={!canValidateCurrentStep}>
+                  {isDepotStep && movementStatus !== "À l’arrêt" ? "Retour au dépôt : attendre l’arrêt du véhicule" : isDepotStep && !insideDeliveryZone ? "Validation disponible à proximité du dépôt" : movementStatus !== "À l’arrêt" ? "Valider l’étape (passager uniquement)" : "Valider manuellement et passer à la suivante"}
                 </button>
               </>
             )}
