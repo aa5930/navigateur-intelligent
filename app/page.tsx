@@ -113,7 +113,7 @@ export default function Home() {
       <section className="panel">
         <div className="section-heading"><div><span className="step">01</span><h2>Importer ton document</h2></div><span className="section-note">OCR automatique</span></div>
         <label className="upload-zone">
-          <input type="file" accept="image/*" capture="environment" onChange={handleImage} disabled={busy} />
+          <input type="file" accept="image/*" onChange={handleImage} disabled={busy} />
           <span className="upload-icon">↑</span>
           <strong>{busy ? "Lecture du document…" : "Prendre une photo ou choisir une image"}</strong>
           <span className="muted">{fileName || "JPG, PNG ou autre image — le texte sera analysé sur ton appareil"}</span>
