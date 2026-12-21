@@ -147,3 +147,14 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .navigation-fullscreen .complete-step{min-height:58px;font-size:13px}
 .navigation-fullscreen .navigation-disclaimer{padding-bottom:10px}
 @media(min-width:700px){.navigation-fullscreen{padding-left:max(22px,calc((100vw - 680px)/2));padding-right:max(22px,calc((100vw - 680px)/2))}.navigation-fullscreen .navigation-fullscreen-map .route-map{height:38dvh}}
+
+
+/* Informations trafic consultables avant le départ */
+.traffic-predeparture{border-color:rgba(168,240,120,.24);background:linear-gradient(145deg,#102238,#0d1a2a)}
+.traffic-kicker{display:block;color:var(--accent);font-size:8px;font-weight:800;letter-spacing:1.35px;margin-bottom:7px}
+.traffic-breakdown{display:flex;flex-wrap:wrap;gap:7px;margin-top:9px}
+.traffic-breakdown span{display:inline-flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#14263a;color:var(--muted);font-size:10px}
+.traffic-breakdown strong{color:var(--text);font-size:11px}
+.traffic-content .traffic-limit,.traffic-content .traffic-error{margin-top:9px;line-height:1.55}
+.traffic-content .traffic-limit{color:#d0bd8a}
+.traffic-content .traffic-error{color:#ffaaaa}
