@@ -48,7 +48,20 @@ export default function RouteMap({
         }).addTo(activeMap);
         circle.bindPopup("<strong>" + (isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + marker.name.replace(/[&<>"]/g, ""));
       });
-      activeMap.fitBounds(line.getBounds(), { padding: [28, 28] });
+      const routeBounds = line.getBounds();
+      if (deliveryZone) {
+        const [zoneLon, zoneLat] = deliveryZone.center;
+        const zoneCircle = L.circle([zoneLat, zoneLon], {
+          radius: deliveryZone.radiusMeters,
+          color: "#328dff",
+          weight: 2,
+          dashArray: "7 7",
+          fillColor: "#328dff",
+          fillOpacity: 0.08,
+        }).addTo(activeMap);
+        routeBounds.extend(zoneCircle.getBounds());
+      }
+      activeMap.fitBounds(routeBounds, { padding: [28, 28] });
     }
 
     draw();
@@ -58,7 +71,7 @@ export default function RouteMap({
       mapRef.current = null;
       currentMarkerRef.current = null;
     };
-  }, [geometry, markers]);
+  }, [geometry, markers, deliveryZone]);
 
   useEffect(() => {
     let cancelled = false;
