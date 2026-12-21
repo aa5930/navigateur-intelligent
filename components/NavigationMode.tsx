@@ -5,7 +5,6 @@ import RouteMap from "@/components/RouteMap";
 
 type TourStep = { id: string; kind: string; place: string };
 type Position = { latitude: number; longitude: number };
-type SpeedLimit = { limitKmh: number | null; sourceType: "poids_lourd" | "route" | null; note: string; distanceMeters?: number | null };
 
 function distanceMeters(a: Position, b: Position) {
   const rad = (value: number) => (value * Math.PI) / 180;
@@ -34,7 +33,6 @@ export default function NavigationMode({
   const [expanded, setExpanded] = useState(false);
   const [position, setPosition] = useState<Position | null>(null);
   const [speedKmh, setSpeedKmh] = useState<number | null>(null);
-  const [speedLimit, setSpeedLimit] = useState<SpeedLimit | null>(null);
   const [movementStatus, setMovementStatus] = useState("À l’arrêt ou en attente du GPS");
   const [stepIndex, setStepIndex] = useState(0);
   const [completedAt, setCompletedAt] = useState<Record<string, string>>({});
@@ -42,7 +40,6 @@ export default function NavigationMode({
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
   const previousFix = useRef<{ position: Position; timestamp: number } | null>(null);
   const movingFixes = useRef(0);
-  const lastLimitRequest = useRef(0);
 
   useEffect(() => {
     if (!active) return;
@@ -106,34 +103,6 @@ export default function NavigationMode({
 
     return () => navigator.geolocation.clearWatch(watchId);
   }, [active, onPositionChange]);
-
-
-  useEffect(() => {
-    if (!active || !position) {
-      if (!active) setSpeedLimit(null);
-      return;
-    }
-    const now = Date.now();
-    if (now - lastLimitRequest.current < 10000) return;
-    lastLimitRequest.current = now;
-    const controller = new AbortController();
-    async function loadSpeedLimit() {
-      try {
-        const response = await fetch(
-          "/api/limite-vitesse?lat=" + encodeURIComponent(position.latitude) + "&lon=" + encodeURIComponent(position.longitude),
-          { cache: "no-store", signal: controller.signal },
-        );
-        const data = await response.json();
-        if (response.ok) setSpeedLimit(data as SpeedLimit);
-      } catch {
-        if (!controller.signal.aborted) {
-          setSpeedLimit({ limitKmh: null, sourceType: null, note: "Limitation momentanément indisponible." });
-        }
-      }
-    }
-    loadSpeedLimit();
-    return () => controller.abort();
-  }, [active, position]);
 
   const currentStep = steps[stepIndex];
   const mapsUrl =
