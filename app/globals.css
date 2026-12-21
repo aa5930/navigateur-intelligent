@@ -281,6 +281,12 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .history-section{margin-top:16px;padding-top:13px;border-top:1px solid var(--line)}
 .history-heading>strong{font:700 12px Manrope}
 .history-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.login-history{margin-top:16px;padding-top:13px;border-top:1px solid var(--line)}
+.login-history-note{font-size:10px;line-height:1.5;color:var(--muted)}
+.login-history-list{display:grid;gap:7px;list-style:none;padding:0;margin:10px 0 0}
+.login-history-list li{display:flex;flex-direction:column;gap:3px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#102034}
+.login-history-list strong{font-size:10px}
+.login-history-list small{font-size:9px;color:var(--muted);overflow-wrap:anywhere}
 .history-item{border:1px solid var(--line);border-radius:10px;background:#102034;overflow:hidden}
 .history-item summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px;cursor:pointer;list-style:none}
 .history-item summary::-webkit-details-marker{display:none}
