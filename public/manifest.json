@@ -1,0 +1,11 @@
+{
+  "name": "Trajet — Navigateur intelligent",
+  "short_name": "Trajet",
+  "description": "Transforme une photo de document en itinéraire.",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1423",
+  "theme_color": "#101b2d",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
