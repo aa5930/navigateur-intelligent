@@ -51,7 +51,7 @@ export default function Home() {
   const mapsUrl = useMemo(() => {
     const orderedPlaces = tourSteps.length ? tourSteps.map((step) => step.place) : stops.map((stop) => stop.name);
     if (orderedPlaces.length < 2) return "";
-    const origin = encodeURIComponent(start.trim() || (tourSteps.length ? "Liman Fontaine" : orderedPlaces[0]));
+    const origin = encodeURIComponent(start.trim() || (tourSteps.length ? "Limont-Fontaine" : orderedPlaces[0]));
     const destination = encodeURIComponent(orderedPlaces[orderedPlaces.length - 1]);
     const waypoints = orderedPlaces.slice(start.trim() ? 0 : 1, -1).map((place) => encodeURIComponent(place)).join("%7C");
     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving${waypoints ? `&waypoints=${waypoints}` : ""}`;
