@@ -125,3 +125,13 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .gps-speed small,.gps-motion small{font-size:9px;color:var(--muted)}
 .gps-motion strong{font-size:12px;line-height:1.35;color:#e5edf5}
 .complete-step{line-height:1.4;min-height:48px}
+
+.completed-steps{margin-top:14px;padding:13px;border:1px solid var(--line);border-radius:11px;background:#102034}
+.completed-steps h4{margin:0 0 10px;font:700 12px Manrope;color:var(--accent)}
+.completed-steps ol{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.completed-steps li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--line)}
+.completed-steps li:first-child{border-top:0}
+.completed-steps li span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.completed-steps li strong{font-size:11px;overflow-wrap:anywhere}
+.completed-steps li small{font-size:9px;color:var(--muted)}
+.completed-steps time{white-space:nowrap;font-size:12px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums}
