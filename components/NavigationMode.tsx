@@ -56,6 +56,7 @@ export default function NavigationMode({
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerSource, setTimerSource] = useState<"gps" | "simulation" | null>(null);
   const [timerReady, setTimerReady] = useState(false);
+  const [timerPaused, setTimerPaused] = useState(false);
 
   useEffect(() => {
     if (!active) return;
@@ -200,19 +201,29 @@ export default function NavigationMode({
     setInsideDeliveryZone(distance <= radius);
   }, [position, currentDeliveryMarker, currentStep?.kind, gpsAccuracy]);
 
-  // Le GPS ne démarre jamais le chronomètre tout seul.
-  // Tout mouvement ou perte de précision annule le compte à rebours manuel.
+  // Chronomètre passif : il démarre après confirmation GPS d’un arrêt dans la zone
+  // d’un chargement ou d’une livraison. Il n’effectue jamais de validation d’étape.
+  // Tout mouvement, perte de précision ou sortie de zone remet le compteur à zéro.
   useEffect(() => {
-    const canContinue = active && insideDeliveryZone && movementStatus === "À l’arrêt";
-    if (timerSource === "gps" && (showTimerTest || !canContinue)) {
-      setTimerSource(null);
-      setTimerSeconds(0);
+    const timedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
+    const canContinue = active && insideDeliveryZone && movementStatus === "À l’arrêt" && timedStop && !showTimerTest;
+    if (!canContinue) {
+      if (timerSource === "gps") {
+        setTimerSource(null);
+        setTimerSeconds(0);
+        setTimerReady(false);
+      }
+      return;
+    }
+    if (timerSource !== "gps" && !timerReady) {
+      setTimerSource("gps");
+      setTimerSeconds(300);
       setTimerReady(false);
     }
-  }, [active, insideDeliveryZone, movementStatus, showTimerTest, timerSource]);
+  }, [active, insideDeliveryZone, movementStatus, showTimerTest, timerSource, timerReady, currentStep?.kind]);
 
   useEffect(() => {
-    if (!timerSource || timerSeconds <= 0) return;
+    if (!timerSource || timerSeconds <= 0 || timerPaused) return;
     const timeout = window.setTimeout(() => {
       setTimerSeconds((seconds) => {
         if (seconds <= 1) {
@@ -223,7 +234,7 @@ export default function NavigationMode({
       });
     }, 1000);
     return () => window.clearTimeout(timeout);
-  }, [timerSource, timerSeconds]);
+  }, [timerSource, timerSeconds, timerPaused]);
 
   function startSimulationStop() {
     setShowTimerTest(true);
@@ -231,6 +242,7 @@ export default function NavigationMode({
     setTimerSource("simulation");
     setTimerSeconds(300);
     setTimerReady(false);
+    setTimerPaused(false);
   }
 
   function simulateMovement() {
@@ -238,6 +250,7 @@ export default function NavigationMode({
     setTimerSource(null);
     setTimerSeconds(0);
     setTimerReady(false);
+    setTimerPaused(false);
   }
 
   function resetTimerSimulation() {
@@ -245,20 +258,7 @@ export default function NavigationMode({
     setTimerSource(null);
     setTimerSeconds(0);
     setTimerReady(false);
-  }
-
-  function startGpsStopTimer() {
-    if (!active || !insideDeliveryZone || movementStatus !== "À l’arrêt" || showTimerTest) return;
-    setTimerSource("gps");
-    setTimerSeconds(300);
-    setTimerReady(false);
-  }
-
-  function cancelGpsStopTimer() {
-    if (timerSource !== "gps") return;
-    setTimerSource(null);
-    setTimerSeconds(0);
-    setTimerReady(false);
+    setTimerPaused(false);
   }
 
   const mapsUrl =
@@ -275,12 +275,20 @@ export default function NavigationMode({
     if (!step || !active || movementStatus !== "À l’arrêt") return;
     const completedTime = new Date().toISOString();
     setCompletedAt((current) => ({ ...current, [step.id]: completedTime }));
+    setTimerSource(null);
+    setTimerSeconds(0);
+    setTimerReady(false);
+    setTimerPaused(false);
     onStepCompleted?.(stepIndex, step, completedTime);
     setStepIndex((index) => Math.min(index + 1, steps.length));
   }
 
   function restartTour() {
     setInsideDeliveryZone(false);
+    setTimerSource(null);
+    setTimerSeconds(0);
+    setTimerReady(false);
+    setTimerPaused(false);
     setStepIndex(0);
     setCompletedAt({});
     previousSpeedFix.current = null;
@@ -357,13 +365,15 @@ export default function NavigationMode({
               <strong>{simulatedMovement === "moving" ? "En déplacement" : "À l'arrêt"}</strong>
             </div>
             <div className="timer-countdown" aria-live="polite">
-              <span>{timerReady ? "5 minutes écoulées" : timerSource === "simulation" ? "Compte à rebours en cours" : "En attente d'un arrêt simulé"}</span>
+              <span>{timerReady ? "5 minutes écoulées" : timerPaused ? "Simulation en pause" : timerSource === "simulation" ? "Compte à rebours en cours" : "En attente d'un arrêt simulé"}</span>
               <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
             </div>
             <div className="timer-test-actions">
               <button type="button" onClick={simulateMovement}>Simuler le redémarrage (annuler)</button>
               <button type="button" onClick={startSimulationStop}>Simuler un arrêt (5 min)</button>
-              <button type="button" onClick={() => { setTimerSeconds((seconds) => Math.max(0, seconds - 60)); if (timerSeconds <= 60 && timerSource === "simulation") setTimerReady(true); }} disabled={timerSource !== "simulation" || timerReady}>Avancer de 1 minute</button>
+              {timerSource === "simulation" && !timerPaused && !timerReady && <button type="button" onClick={() => setTimerPaused(true)}>Mettre en pause</button>}
+              {timerSource === "simulation" && timerPaused && <button type="button" onClick={() => setTimerPaused(false)}>Reprendre</button>}
+              <button type="button" onClick={() => setTimerSeconds((seconds) => { const next = Math.max(0, seconds - 60); if (next === 0 && timerSource === "simulation") setTimerReady(true); return next; })} disabled={timerSource !== "simulation" || timerReady}>Avancer de 1 minute</button>
               <button type="button" onClick={resetTimerSimulation}>Réinitialiser</button>
             </div>
             {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées : le test est terminé. Aucune étape réelle n'a été validée.</p>}
@@ -376,17 +386,10 @@ export default function NavigationMode({
             <strong>Chronomètre indicatif — étape actuelle</strong>
           </div>
           <div className="timer-countdown" aria-live="polite">
-            <span>{timerSource === "gps" ? (timerReady ? "5 minutes écoulées" : "Compte à rebours lancé manuellement") : insideDeliveryZone ? "À proximité du repère — démarrage manuel possible à l'arrêt" : "En attente de proximité du repère"}</span>
+            <span>{timerSource === "gps" ? (timerReady ? "5 minutes écoulées — confirmation manuelle requise" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
             <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
           </div>
-          <div className="timer-test-actions">
-            <button type="button" onClick={startGpsStopTimer} disabled={!active || !insideDeliveryZone || movementStatus !== "À l’arrêt" || timerSource === "gps"}>
-              Démarrer les 5 minutes (à l'arrêt)
-            </button>
-            <button type="button" onClick={cancelGpsStopTimer} disabled={timerSource !== "gps"}>
-              Annuler le chronomètre
-            </button>
-          </div>
+          <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans la zone d’un chargement ou d’une livraison. Tout mouvement ou signal GPS imprécis l’annule et le remet à zéro.</small>
           {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées. Vérifie la situation et confirme toute étape manuellement, uniquement à l'arrêt et en sécurité.</p>}
           <small>Le GPS ne démarre pas le chronomètre automatiquement. Tout mouvement détecté annule et remet le compte à zéro.</small>
         </div>
