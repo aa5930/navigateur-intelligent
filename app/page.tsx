@@ -7,33 +7,52 @@ type Stop = { id: string; name: string };
 type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
 
+function normalizePlace(value: string): string {
+  const clean = value.replace(/[().,;]+$/g, "").trim();
+  if (/^(st[\s-]*amand|saint[\s-]*amand)$/i.test(clean)) return "Saint-Amand";
+  if (/^(limont[\s-]*fontaine|cbs)$/i.test(clean)) return "Limont-Fontaine";
+  return clean;
+}
+
 function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
   const lines = text.split(/\n|\r/).map((line) => line.trim()).filter(Boolean);
   const dayMatch = text.match(/\b(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b/i);
   const timeMatch = text.match(/\b(?:départ\s*)?(\d{1,2})\s*[hH](\d{2})?\b/i);
-  const missions = lines.map((line) => line.replace(/^[-•·\s]+/, "").replace(/[()]/g, "").trim()).filter((line) => /BHS|CBS|livraison|préchargement|prechargement|->|→/i.test(line));
-  const destinations = lines.flatMap((line) => {
-    const match = line.match(/\bBHS\s+(.+?)\s*$/i);
-    if (!match) return [];
-    const city = match[1].replace(/[().,;]+$/g, "").trim();
-    return city ? [city] : [];
-  });
-  const originMatch = text.match(/\bCBS\b/i);
+  const missions = lines.map((line) => line.replace(/^[-•·\s]+/, "").trim()).filter((line) => /BHS|CBS|livraison|préchargement|prechargement|->|→/i.test(line));
+  const steps: TourStep[] = [];
+  const destinations: string[] = [];
+  const addStep = (kind: TourStep["kind"], place: string) => {
+    steps.push({ id: String(steps.length) + "-" + kind + "-" + place, kind, place });
+  };
+  const hasCbs = /\bCBS\b/i.test(text);
+  if (hasCbs) addStep("Chargement", "Limont-Fontaine");
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/^[-•·\s]+/, "").trim();
+    const arrowMission = line.match(/\b(?:CBS|Limont[\s-]*Fontaine)\b\s*(?:->|→)\s*\bBHS\b\s+(.+)$/i);
+    if (arrowMission) {
+      const city = normalizePlace(arrowMission[1]);
+      addStep("Chargement", "Limont-Fontaine");
+      addStep("Livraison", city);
+      destinations.push(city);
+      continue;
+    }
+    const firstDelivery = line.match(/\b(?:livraison\s+)?BHS\s+(.+)$/i);
+    if (firstDelivery) {
+      const city = normalizePlace(firstDelivery[1]);
+      addStep("Livraison", city);
+      destinations.push(city);
+    }
+  }
+  const uniqueCandidates = lines.flatMap((line) => line.match(/\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+(?:[ -][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+){0,2}\b/g) ?? []);
+  const fallback = [...new Set(uniqueCandidates.map(normalizePlace).filter((name) => name.length > 2 && !/^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche)$/i.test(name)))];
   const plan: ParsedPlan = {
     day: dayMatch ? dayMatch[1].charAt(0).toUpperCase() + dayMatch[1].slice(1).toLowerCase() : "",
-    departure: timeMatch ? `${timeMatch[1]}h${timeMatch[2] || ""}` : "",
-    origin: originMatch ? "CBS" : "",
+    departure: timeMatch ? timeMatch[1] + "h" + (timeMatch[2] || "") : "",
+    origin: hasCbs ? "Limont-Fontaine" : "",
     missions,
     steps,
   };
-  if (destinations.length) return { destinations, plan };
-  const candidates = lines.flatMap((line) => {
-    const matches = line.match(/\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+(?:[ -][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+){0,2}\b/g);
-    return matches ?? [];
-  });
-  const unique = [...new Set(candidates.map((item) => item.replace(/\s+/g, " ").trim()))];
-  const fallback = unique.filter((item) => item.length > 2 && !/^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche|Janvier|Février|Mars|Avril|Mai|Juin|Juillet|Août|Septembre|Octobre|Novembre|Décembre)$/i.test(item));
-  return { destinations: fallback, plan };
+  return { destinations: destinations.length ? destinations : fallback, plan };
 }
 
 export default function Home() {
