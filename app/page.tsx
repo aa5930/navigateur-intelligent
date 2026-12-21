@@ -26,13 +26,15 @@ const DEPOT_ADDRESS = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, Fra
 function normalizePlace(value: string): string {
   const clean = value.replace(/[().,;]+$/g, "").trim();
   if (/^(st[\s-]*amand|saint[\s-]*amand)$/i.test(clean)) return "Saint-Amand";
-  if (/^(limont[\s-]*fontaine|cbs|carrière de limont[\s-]*fontaine)$/i.test(clean)) return "Carrière de Limont-Fontaine";
+  if (/^(limont[\s-]*fontaine|cbs|carri[eè]re\s*[,;:]?\s*(?:de\s*)?fontaine|de\s*fontaine|defontaine|carri[eè]re de limont[\s-]*fontaine)$/i.test(clean)) return "Carrière de Limont-Fontaine";
   if (/^(dompierre|carrière de dompierre)$/i.test(clean)) return "Carrière de Dompierre";
   return clean;
 }
 
 function loadingSiteFromLine(line: string): string | null {
   const sites: [RegExp, string][] = [
+    // Limont-Fontaine : variantes OCR fréquentes (« carrière de Fontaine », « Defontaine »).
+    [/\\b(?:carri[eè]re\\s*[,;:]?\\s*(?:de\\s*)?fontaine|de\\s*fontaine|defontaine)\\b/i, "Carrière de Limont-Fontaine"],
     // Sites complémentaires et variantes OCR : un nom court doit pointer vers un site précis.
     [/\b(?:Oscar Savreux|Le Crotoy|Crotoy)\b/i, "Oscar Savreux — Le Crotoy (80550)"],
     [/\b(?:Carri[eè]re|Sabli[eè]re)\s+(?:de\s+)?Saison\b|\bWailly[ -]Beaucamp\b/i, "Carrière Saison — Wailly-Beaucamp (62170)"],
