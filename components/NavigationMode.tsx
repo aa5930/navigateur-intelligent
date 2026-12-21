@@ -42,8 +42,9 @@ export default function NavigationMode({
   const [completedAt, setCompletedAt] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
-  const previousFix = useRef<{ position: Position; timestamp: number } | null>(null);
+  const speedSamples = useRef<number[]>([]);
   const movingFixes = useRef(0);
+  const stoppedFixes = useRef(0);
   const [insideDeliveryZone, setInsideDeliveryZone] = useState(false);
   const [timerStartedAt, setTimerStartedAt] = useState<number | null>(null);
   const timerStartedAtRef = useRef<number | null>(null);
@@ -70,20 +71,13 @@ export default function NavigationMode({
         setPosition(next);
         onPositionChange(next);
 
+        // N'utilise que la vitesse fournie directement par le GPS.
+        // Calculer une vitesse entre deux coordonnées amplifie la dérive GPS
+        // et peut afficher plusieurs km/h alors que le véhicule est immobile.
         const gpsSpeed = result.coords.speed;
-        let measuredSpeed = typeof gpsSpeed === "number" && Number.isFinite(gpsSpeed)
+        const measuredSpeed = typeof gpsSpeed === "number" && Number.isFinite(gpsSpeed) && gpsSpeed >= 0
           ? gpsSpeed * 3.6
           : null;
-
-        if (measuredSpeed === null && previousFix.current) {
-          const elapsed = (result.timestamp - previousFix.current.timestamp) / 1000;
-          if (elapsed > 0.5 && elapsed < 30) {
-            measuredSpeed = (distanceMeters(previousFix.current.position, next) / elapsed) * 3.6;
-          }
-        }
-        const previousPosition = previousFix.current?.position ?? null;
-        const previousTimestamp = previousFix.current?.timestamp ?? null;
-        previousFix.current = { position: next, timestamp: result.timestamp };
 
         const step = steps[stepIndex];
         const wantedPlace = step ? normalizePlace(step.place) : "";
@@ -109,16 +103,30 @@ export default function NavigationMode({
           setArrivalMessage("Compte à rebours interrompu : un déplacement a été détecté.");
         }
 
-        if (measuredSpeed !== null && result.coords.accuracy <= 50) {
-          const safeSpeed = Math.max(0, Math.min(250, measuredSpeed));
-          setSpeedKmh(safeSpeed);
-          if (safeSpeed >= 8) movingFixes.current += 1;
-          else movingFixes.current = 0;
-          setMovementStatus(movingFixes.current >= 2 ? "En déplacement" : safeSpeed >= 3 ? "Mouvement détecté" : "À l’arrêt");
+        if (measuredSpeed !== null && result.coords.accuracy <= 25) {
+          const sample = Math.max(0, Math.min(250, measuredSpeed));
+          speedSamples.current = [...speedSamples.current, sample].slice(-5);
+          const sortedSamples = [...speedSamples.current].sort((a, b) => a - b);
+          const filteredSpeed = sortedSamples[Math.floor(sortedSamples.length / 2)];
+          // Petite vitesse = bruit GPS possible : on confirme sur plusieurs relevés.
+          if (filteredSpeed >= 5) {
+            movingFixes.current += 1;
+            stoppedFixes.current = 0;
+          } else if (filteredSpeed <= 2.5) {
+            stoppedFixes.current += 1;
+            movingFixes.current = 0;
+          }
+          const displaySpeed = filteredSpeed <= 2.5 ? 0 : filteredSpeed;
+          setSpeedKmh(displaySpeed);
+          if (movingFixes.current >= 2) setMovementStatus("En déplacement");
+          else if (stoppedFixes.current >= 3) setMovementStatus("À l’arrêt");
+          else if (filteredSpeed > 2.5) setMovementStatus("Mouvement possible — confirmation GPS");
         } else {
-          setSpeedKmh(null);
+          speedSamples.current = [];
           movingFixes.current = 0;
-          setMovementStatus("Déplacement non déterminé — signal GPS imprécis");
+          stoppedFixes.current = 0;
+          setSpeedKmh(null);
+          setMovementStatus("Vitesse GPS indisponible ou signal imprécis");
         }
 
         setLocationStatus("Position GPS actualisée");
@@ -226,8 +234,9 @@ export default function NavigationMode({
     setLocationStatus("Suivi GPS arrêté");
     setMovementStatus("Suivi arrêté");
     setSpeedKmh(null);
-    previousFix.current = null;
+    speedSamples.current = [];
     movingFixes.current = 0;
+    stoppedFixes.current = 0;
     timerStartedAtRef.current = null;
     setTimerStartedAt(null);
     setInsideDeliveryZone(false);
