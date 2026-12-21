@@ -183,19 +183,19 @@ export default function RouteMap({
           <span aria-hidden="true">🚦</span>
           <span><strong>Trafic en direct</strong><small>Voir les bouchons sur Google Maps</small></span>
         </a>
-        <button
-          type="button"
-          className="map-recenter"
-          disabled={!currentPosition}
-          onClick={() => {
-            if (!currentPosition || !mapRef.current) return;
-            const point: [number, number] = [currentPosition.latitude, currentPosition.longitude];
-            mapRef.current.setView(point, Math.max(mapRef.current.getZoom(), 14), { animate: true });
-          }}
-        >
-          Centrer sur le camion
-        </button>
       </div>
+      <button
+        type="button"
+        className="map-recenter"
+        disabled={!currentPosition}
+        onClick={() => {
+          if (!currentPosition || !mapRef.current) return;
+          const point: [number, number] = [currentPosition.latitude, currentPosition.longitude];
+          mapRef.current.setView(point, Math.max(mapRef.current.getZoom(), 14), { animate: true });
+        }}
+      >
+        Centrer sur le camion
+      </button>
     </div>
   );
 }
