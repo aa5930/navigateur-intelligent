@@ -253,7 +253,9 @@ export default function NavigationMode({
         <button type="button" className="navigation-stop" onClick={stopTracking}>Arrêter le suivi GPS</button>
       )}
 
-      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} /></div>}\n\n      <div className="gps-dashboard" aria-live="polite">
+      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} /></div>}
+
+      <div className="gps-dashboard" aria-live="polite">
         <div className="gps-speed">
           <span>VITESSE GPS</span>
           <strong>{speedKmh === null ? "—" : Math.round(speedKmh)}</strong>
