@@ -10,7 +10,7 @@
   SITE_MAINTENANCE_MODE = "true"
 
 [context.deploy-preview.environment]
-  SITE_MAINTENANCE_MODE = "true"
+  SITE_MAINTENANCE_MODE = "false"
 
 [context.branch-deploy.environment]
   SITE_MAINTENANCE_MODE = "true"
