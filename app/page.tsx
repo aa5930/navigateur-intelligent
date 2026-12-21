@@ -7,6 +7,8 @@ type Stop = { id: string; name: string };
 type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
 
+const DEPOT_ADDRESS = "Route de Vieux-Mesnil, Boussières-sur-Sambre, France";
+
 function normalizePlace(value: string): string {
   const clean = value.replace(/[().,;]+$/g, "").trim();
   if (/^(st[\s-]*amand|saint[\s-]*amand)$/i.test(clean)) return "Saint-Amand";
@@ -63,18 +65,17 @@ export default function Home() {
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState("");
   const [fileName, setFileName] = useState("");
-  const [start, setStart] = useState("");
   const [plan, setPlan] = useState<ParsedPlan | null>(null);
   const [tourSteps, setTourSteps] = useState<TourStep[]>([]);
 
   const mapsUrl = useMemo(() => {
     const orderedPlaces = tourSteps.length ? tourSteps.map((step) => step.place) : stops.map((stop) => stop.name);
-    if (orderedPlaces.length < 2) return "";
-    const origin = encodeURIComponent(start.trim() || (tourSteps.length ? "Limont-Fontaine" : orderedPlaces[0]));
+    if (orderedPlaces.length < 1) return "";
+    const origin = encodeURIComponent(DEPOT_ADDRESS);
     const destination = encodeURIComponent(orderedPlaces[orderedPlaces.length - 1]);
-    const waypoints = orderedPlaces.slice(start.trim() ? 0 : 1, -1).map((place) => encodeURIComponent(place)).join("%7C");
+    const waypoints = orderedPlaces.slice(0, -1).map((place) => encodeURIComponent(place)).join("%7C");
     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving${waypoints ? `&waypoints=${waypoints}` : ""}`;
-  }, [stops, start, tourSteps]);
+  }, [stops, tourSteps]);
 
   async function handleImage(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -113,10 +114,12 @@ export default function Home() {
     if (!value) return;
     setStops((current) => [...current, { id: `${Date.now()}-${Math.random()}`, name: value }]);
     setManualCity("");
+    setTourSteps([]);
   }
 
   function updateCity(id: string, name: string) {
     setStops((current) => current.map((stop) => stop.id === id ? { ...stop, name } : stop));
+    setTourSteps([]);
   }
 
   function moveCity(index: number, direction: -1 | 1) {
@@ -127,10 +130,12 @@ export default function Home() {
       [next[index], next[target]] = [next[target], next[index]];
       return next;
     });
+    setTourSteps([]);
   }
 
   function removeCity(id: string) {
     setStops((current) => current.filter((stop) => stop.id !== id));
+    setTourSteps([]);
   }
 
   return (
@@ -167,8 +172,9 @@ export default function Home() {
 
       <section className="panel">
         <div className="section-heading"><div><span className="step">02</span><h2>Vérifier les villes</h2></div><span className="count">{stops.length} étape{stops.length > 1 ? "s" : ""}</span></div>
-        <p className="section-description">L’ordre est modifiable. Corrige les noms si la photo a été mal lue.</p>
-        {plan && (plan.day || plan.departure || plan.origin || plan.missions.length > 0) && <div className="notice"><strong>Résumé de la tournée</strong><p>{[plan.day && `Jour : ${plan.day}`, plan.departure && `Départ : ${plan.departure}`, plan.origin && `Site de chargement : ${plan.origin}`].filter(Boolean).join(" · ")}</p>{plan.steps.length > 0 ? <ol>{plan.steps.map((step) => <li key={step.id}><strong>{step.kind} :</strong> {step.place}</li>)}</ol> : plan.missions.length > 0 && <ul>{plan.missions.map((mission, index) => <li key={`${index}-${mission}`}>{mission}</li>)}</ul>}</div>}
+        <p className="section-description">Le départ est toujours fixé au dépôt. Les chargements et livraisons suivent ensuite l’ordre de la tournée.</p>
+        <div className="notice"><strong>Départ fixe — dépôt</strong><p>{DEPOT_ADDRESS}</p></div>
+        {plan && (plan.day || plan.departure || plan.origin || plan.missions.length > 0) && <div className="notice"><strong>Résumé de la tournée</strong><p>{[plan.day && `Jour : ${plan.day}`, plan.departure && `Heure : ${plan.departure}`].filter(Boolean).join(" · ")}</p>{plan.steps.length > 0 ? <ol>{plan.steps.map((step) => <li key={step.id}><strong>{step.kind} :</strong> {step.place}</li>)}</ol> : plan.missions.length > 0 && <ul>{plan.missions.map((mission, index) => <li key={`${index}-${mission}`}>{mission}</li>)}</ul>}</div>}
         {stops.length === 0 ? <div className="empty-state"><span className="empty-icon">⌖</span><span>Les villes détectées apparaîtront ici.</span></div> : <ol className="stop-list">
           {stops.map((stop, index) => <li className="stop-row" key={stop.id}>
             <span className="stop-number">{index + 1}</span>
@@ -181,14 +187,13 @@ export default function Home() {
           </li>)}
         </ol>}
         <div className="add-city"><input value={manualCity} onChange={(e) => setManualCity(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addCity()} placeholder="Ajouter une ville…" /><button type="button" onClick={addCity}>Ajouter</button></div>
-        <label className="start-field"><span>Point de départ (facultatif)</span><input value={start} onChange={(e) => setStart(e.target.value)} placeholder="Ex. : mon domicile ou une adresse" /></label>
       </section>
 
       <section className="panel route-panel">
         <div className="section-heading"><div><span className="step">03</span><h2>Ton itinéraire</h2></div><span className="live-tag">PRÊT À CALCULER</span></div>
-        <p className="section-description">Ouvre le parcours dans Google Maps avec les étapes dans l’ordre choisi.</p>
-        <a className={stops.length >= 2 ? "primary-button" : "primary-button disabled"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={stops.length < 2} onClick={(e) => { if (stops.length < 2) e.preventDefault(); }}>
-          <span>Ouvrir mon itinéraire</span><span className="button-arrow">↗</span>
+        <p className="section-description">Le parcours commence toujours au dépôt, puis suit les chargements et livraisons dans l’ordre de la tournée.</p>
+        <a className={mapsUrl ? "primary-button" : "primary-button disabled"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
+          <span>Créer mon trajet dans Google Maps</span><span className="button-arrow">↗</span>
         </a>
         <div className="traffic-card"><span className="traffic-icon">⌁</span><div><strong>Surveillance du trafic</strong><p>Le suivi automatique et les alertes de bouchons seront activés après connexion à un fournisseur de trafic en temps réel.</p></div><span className="coming">À VENIR</span></div>
       </section>
