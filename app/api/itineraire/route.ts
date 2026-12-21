@@ -94,8 +94,8 @@ export async function POST(request: Request) {
       const normalized = name.toLowerCase();
       const placeAliases: Record<string, string> = {
         "saint-amand": "Saint-Amand-les-Eaux, Nord, France",
-        "carrière de limont-fontaine": "Carrières du Bassin de la Sambre, Limont-Fontaine, Nord, France",
-        "carriere de limont-fontaine": "Carrières du Bassin de la Sambre, Limont-Fontaine, Nord, France",
+        "carrière de limont-fontaine": "Route de Saint-Rémy-du-Nord, 59330 Limont-Fontaine, France",
+        "carriere de limont-fontaine": "Route de Saint-Remy-du-Nord, 59330 Limont-Fontaine, France",
         "carrière de dompierre": "Dompierre-sur-Helpe, Nord, France",
         "bocahut — haut-lieu (59440)": "Carrière Bocahut, Haut-Lieu, Nord, France",
         "bocahut — glageon (59132)": "Carrière Bocahut, Glageon, Nord, France",
