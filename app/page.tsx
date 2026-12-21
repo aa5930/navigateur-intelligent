@@ -330,7 +330,7 @@ export default function Home() {
               <ul className="speed-limit-list">
                 {routePreview.speedLimits.map((item, index) => (
                   <li key={item.road + "-" + item.value + "-" + index}>
-                    <span className="speed-limit-sign" aria-label={"Limitation " + item.value}>{item.value.replace(/ km\\/h/g, "")}</span>
+                    <span className="speed-limit-sign" aria-label={"Limitation " + item.value}>{item.value.replace(/ km\/h/g, "")}</span>
                     <span>{item.road}</span>
                   </li>
                 ))}
