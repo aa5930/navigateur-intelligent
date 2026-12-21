@@ -327,19 +327,24 @@ export default function Home() {
         <a className={mapsUrl ? "primary-button maps-button" : "primary-button disabled maps-button"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
           <span>Ouvrir la navigation dans Google Maps</span><span className="button-arrow">↗</span>
         </a>
-        <div className="traffic-card traffic-live">
-          <span className="traffic-icon">⌁</span>
+        <div className="traffic-card traffic-live traffic-predeparture">
+          <span className="traffic-icon" aria-hidden="true">⌁</span>
           <div className="traffic-content">
-            <strong>Trafic en direct — Lille et alentours</strong>
-            {trafficLoading && !traffic && <p>Connexion aux données gratuites de Bison Futé…</p>}
+            <span className="traffic-kicker">CONSULTATION AVANT DÉPART</span>
+            <strong>État du trafic — secteur de Lille</strong>
+            {trafficLoading && !traffic && <p>Chargement des données gratuites de Bison Futé…</p>}
             {traffic && <>
-              <p className="traffic-status"><span className={`traffic-dot traffic-${traffic.status}`} />État dominant : <strong>{traffic.label}</strong></p>
-              <p>{Object.entries(traffic.counts).map(([label, count]) => `${label} : ${count}`).join(" · ")}</p>
-              <p>{traffic.total} mesures reçues · Actualisation automatique toutes les 3 minutes.</p>
-              {traffic.publicationTime && <p>Publication : {new Date(traffic.publicationTime).toLocaleString("fr-FR")}</p>}
+              <p className="traffic-status"><span className={`traffic-dot traffic-${traffic.status}`} />Tendance générale : <strong>{traffic.label}</strong></p>
+              <div className="traffic-breakdown">
+                {Object.entries(traffic.counts).map(([label, count]) => <span key={label}>{label} <strong>{count}</strong></span>)}
+              </div>
+              <p>{traffic.total} mesures de circulation disponibles.</p>
+              {traffic.publicationTime && <p>Dernière publication des données : {new Date(traffic.publicationTime).toLocaleString("fr-FR")}</p>}
+              <p className="traffic-source">Actualisation automatique toutes les 3 minutes lorsque cette page est ouverte.</p>
             </>}
-            {trafficError && <p>{trafficError}. Réessaie dans un instant.</p>}
-            <p className="traffic-source">Source : Bison Futé · données ouvertes. Couverture limitée au réseau suivi autour de Lille.</p>
+            {trafficError && <p className="traffic-error">{trafficError}. Les données de circulation sont momentanément indisponibles.</p>}
+            <p className="traffic-limit">Attention : ces informations donnent une tendance globale sur le réseau suivi autour de Lille. Elles ne confirment pas l’état de chaque route de ta tournée et ne remplacent pas les informations de circulation de Google Maps.</p>
+            <p className="traffic-source">Source : Bison Futé · données ouvertes gratuites.</p>
           </div>
           <button type="button" className="traffic-refresh" onClick={refreshTraffic} disabled={trafficLoading}>{trafficLoading ? "…" : "Actualiser"}</button>
         </div>
