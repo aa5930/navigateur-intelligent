@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import RouteMap from "@/components/RouteMap";
 
 type TourStep = { id: string; kind: string; place: string };
 type Position = { latitude: number; longitude: number };
@@ -20,11 +21,16 @@ function distanceMeters(a: Position, b: Position) {
 export default function NavigationMode({
   steps,
   onPositionChange,
+  routeGeometry,
+  routeMarkers,
 }: {
   steps: TourStep[];
   onPositionChange: (position: Position | null) => void;
+  routeGeometry: [number, number][];
+  routeMarkers: { name: string; kind: string; coordinate: [number, number] }[];
 }) {
   const [active, setActive] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [position, setPosition] = useState<Position | null>(null);
   const [speedKmh, setSpeedKmh] = useState<number | null>(null);
   const [movementStatus, setMovementStatus] = useState("À l’arrêt ou en attente du GPS");
@@ -131,7 +137,7 @@ export default function NavigationMode({
   }
 
   return (
-    <section className="navigation-card" aria-label="Mode navigation et suivi de tournée">
+    <section className={expanded ? "navigation-card navigation-fullscreen" : "navigation-card"} aria-label="Mode navigation et suivi de tournée">
       <div className="navigation-heading">
         <div>
           <span className="navigation-kicker">MODE GPS + TOURNÉE</span>
@@ -141,14 +147,14 @@ export default function NavigationMode({
       </div>
 
       {!active ? (
-        <button type="button" className="primary-button navigation-start" onClick={() => setActive(true)} disabled={steps.length === 0}>
+        <button type="button" className="primary-button navigation-start" onClick={() => { setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
           <span>Démarrer le suivi GPS</span><span className="button-arrow">⌖</span>
         </button>
       ) : (
         <button type="button" className="navigation-stop" onClick={stopTracking}>Arrêter le suivi GPS</button>
       )}
 
-      <div className="gps-dashboard" aria-live="polite">
+      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} /></div>}\n\n      <div className="gps-dashboard" aria-live="polite">
         <div className="gps-speed">
           <span>VITESSE GPS</span>
           <strong>{speedKmh === null ? "—" : Math.round(speedKmh)}</strong>
