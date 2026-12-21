@@ -181,7 +181,7 @@ export default function NavigationMode({
   const wantedCurrentPlace = currentStep ? normalizePlace(currentStep.place) : "";
   const currentDeliveryMarker = currentStep ? routeMarkers.find((marker) => {
     const markerPlace = normalizePlace(marker.name);
-    return Boolean(markerPlace && wantedCurrentPlace && (markerPlace === wantedCurrentPlace || markerPlace.includes(wantedCurrentPlace) || wantedCurrentPlace.includes(markerPlace)));
+    return Boolean(markerPlace && wantedCurrentPlace && markerPlace === wantedCurrentPlace);
   }) : undefined;
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
   const deliveryZone = currentDeliveryMarker
