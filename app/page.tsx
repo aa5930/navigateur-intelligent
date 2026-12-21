@@ -319,13 +319,7 @@ export default function Home() {
             <div><strong>{routePreview.distanceKm} km</strong><span>Distance estimée</span></div>
             <div><strong>{Math.floor(routePreview.durationMinutes / 60)} h {routePreview.durationMinutes % 60} min</strong><span>Durée estimée hors trafic</span></div>
           </div>
-          <RouteMap
-            geometry={routePreview.geometry}
-            markers={[
-              { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.depot.coordinate },
-              ...routePreview.stops.map((stop) => ({ name: stop.place, kind: stop.kind, coordinate: stop.coordinate })),
-            ]}
-          />
+          <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} />
           <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
           <p className="map-note">{routePreview.note} Calcul basé sur OpenStreetMap / OSRM.</p>
           <NavigationMode steps={navigationSteps} onPositionChange={handleGpsPosition} />
