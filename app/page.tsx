@@ -7,7 +7,7 @@ type Stop = { id: string; name: string };
 type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
 
-const DEPOT_ADDRESS = "Route de Vieux-Mesnil, Boussières-sur-Sambre, France";
+const DEPOT_ADDRESS = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
 function normalizePlace(value: string): string {
   const clean = value.replace(/[().,;]+$/g, "").trim();
