@@ -84,6 +84,16 @@ export default function AccountHistory({
       setMessage("L'activité n'a pas pu être enregistrée : " + error.message);
       return;
     }
+    if (eventType === "login") {
+      const { data: recentLogins } = await supabase
+        .from("activity_events")
+        .select("id,created_at,metadata")
+        .eq("user_id", userId)
+        .eq("event_type", "login")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (recentLogins) setLoginHistory(recentLogins as LoginEvent[]);
+    }
     await sendAdminNotification(accessToken, eventType, typeof metadata.title === "string" ? metadata.title : undefined);
   }
 
