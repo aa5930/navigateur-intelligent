@@ -36,7 +36,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const query = `[out:json][timeout:10];way(around:60,${lat},${lon})["highway"]["maxspeed"];out tags geom;`;
+    const query = `[out:json][timeout:10];way(around:60,${lat},${lon})["highway"];out tags geom;`;
     const response = await fetch("https://overpass-api.de/api/interpreter", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
@@ -54,7 +54,7 @@ export async function GET(request: Request) {
       for (let i = 0; i < geometry.length - 1; i++) {
         nearest = Math.min(nearest, distanceToSegmentMeters(point, geometry[i], geometry[i + 1]));
       }
-      const hgv = parseSpeed(road.tags?.["maxspeed:hgv"]);
+      if (!road.tags?.maxspeed && !road.tags?.["maxspeed:hgv"]) return [];\n      const hgv = parseSpeed(road.tags?.["maxspeed:hgv"]);
       const general = parseSpeed(road.tags?.maxspeed);
       const limit = hgv ?? general;
       if (limit === null || nearest > 45) return [];
