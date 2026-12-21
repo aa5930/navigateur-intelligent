@@ -1,8 +1,9 @@
 "use client";
 
-import { ChangeEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Tesseract from "tesseract.js";
 import RouteMap from "@/components/RouteMap";
+import NavigationMode from "@/components/NavigationMode";
 
 type Stop = { id: string; name: string };
 type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
@@ -95,6 +96,8 @@ export default function Home() {
   const [routePreview, setRoutePreview] = useState<RoutePreview | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState("");
+  const [currentPosition, setCurrentPosition] = useState<{ latitude: number; longitude: number } | null>(null);
+  const handleGpsPosition = useCallback((position: { latitude: number; longitude: number } | null) => setCurrentPosition(position), []);
 
   async function refreshTraffic() {
     setTrafficLoading(true);
@@ -116,6 +119,13 @@ export default function Home() {
     const interval = window.setInterval(refreshTraffic, 180000);
     return () => window.clearInterval(interval);
   }, []);
+
+  const navigationSteps = useMemo(() => tourSteps.length ? tourSteps : stops.map((stop, index) => ({ id: stop.id || String(index), kind: "Étape", place: stop.name })), [tourSteps, stops]);
+
+  const routeMarkers = useMemo(() => routePreview ? [
+    { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.depot.coordinate },
+    ...routePreview.stops.map((stop) => ({ name: stop.place, kind: stop.kind, coordinate: stop.coordinate })),
+  ] : [], [routePreview]);
 
   const mapsUrl = useMemo(() => {
     const orderedPlaces = tourSteps.length ? tourSteps.map((step) => step.place) : stops.map((stop) => stop.name);
@@ -318,6 +328,7 @@ export default function Home() {
           />
           <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
           <p className="map-note">{routePreview.note} Calcul basé sur OpenStreetMap / OSRM.</p>
+          <NavigationMode steps={navigationSteps} onPositionChange={handleGpsPosition} />
         </>}
         <a className={mapsUrl ? "primary-button maps-button" : "primary-button disabled maps-button"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
           <span>Ouvrir la navigation dans Google Maps</span><span className="button-arrow">↗</span>
