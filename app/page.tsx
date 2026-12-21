@@ -17,6 +17,8 @@ type RoutePreview = {
   durationMinutes: number;
   source: string;
   note: string;
+  speedLimits?: { road: string; value: string }[];
+  speedLimitNote?: string;
 };
 
 const DEPOT_ADDRESS = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
@@ -318,6 +320,24 @@ export default function Home() {
           <div className="route-summary">
             <div><strong>{routePreview.distanceKm} km</strong><span>Distance estimée</span></div>
             <div><strong>{Math.floor(routePreview.durationMinutes / 60)} h {routePreview.durationMinutes % 60} min</strong><span>Durée estimée hors trafic</span></div>
+          </div>
+          <div className="speed-limit-card">
+            <div className="speed-limit-heading">
+              <span className="traffic-kicker">DONNÉES CARTOGRAPHIQUES · AVANT DÉPART</span>
+              <strong>Limitations repérées sur le parcours</strong>
+            </div>
+            {routePreview.speedLimits?.length ? (
+              <ul className="speed-limit-list">
+                {routePreview.speedLimits.map((item, index) => (
+                  <li key={item.road + "-" + item.value + "-" + index}>
+                    <span className="speed-limit-sign" aria-label={"Limitation " + item.value}>{item.value.replace(/ km\\/h/g, "")}</span>
+                    <span>{item.road}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="speed-limit-empty">Aucune valeur exploitable trouvée.</p>}
+            <p className="speed-limit-note">{routePreview.speedLimitNote || "Données cartographiques non disponibles."}</p>
+            <p className="speed-limit-warning">Source : OpenStreetMap. Informations indicatives, non officielles et parfois incomplètes. Toujours vérifier les panneaux et la signalisation sur place.</p>
           </div>
           <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} trafficLabel={traffic?.label} trafficStatus={traffic?.status} trafficPublicationTime={traffic?.publicationTime} />
           <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
