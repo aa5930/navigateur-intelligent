@@ -165,6 +165,8 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .route-map-wrap .route-map{margin:0}
 .map-overlay{position:absolute;z-index:500;top:10px;left:10px;right:10px;display:flex;align-items:flex-start;gap:7px;flex-wrap:wrap;pointer-events:none}
 .map-traffic-chip{display:flex;align-items:center;gap:8px;max-width:calc(100% - 8px);padding:8px 10px;border:1px solid rgba(255,255,255,.2);border-radius:11px;background:rgba(11,20,35,.94);color:#f4f7fb;box-shadow:0 2px 12px rgba(0,0,0,.2)}
+.map-traffic-link{pointer-events:auto;text-decoration:none}
+.map-recenter:disabled{opacity:.5;cursor:default}
 .map-traffic-chip>span:last-child{display:flex;flex-direction:column;gap:2px}
 .map-traffic-chip strong{font-size:10px}
 .map-traffic-chip small{font-size:10px;color:#c4d0dc}
