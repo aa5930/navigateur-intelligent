@@ -218,7 +218,7 @@ export default function AccountHistory({
         <div className="account-heading">
           <div><span className="account-kicker">COMPTE ET HISTORIQUE</span><h2>Connexion et sauvegarde</h2></div>
         </div>
-        <p>La connexion sera disponible après la configuration des variables Supabase sur Vercel.</p>
+        <p>La connexion sera disponible après la configuration des variables d'environnement Supabase sur l'hébergeur du site.</p>
       </section>
     );
   }

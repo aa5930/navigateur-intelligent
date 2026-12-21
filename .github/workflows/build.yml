@@ -1,0 +1,34 @@
+name: Build Next.js
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+      - feature/netlify-migration-safety
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Installer les dépendances
+        run: npm install
+
+      - name: Vérifier la compilation Next.js
+        run: npm run build
+        env:
+          SITE_MAINTENANCE_MODE: "true"
+          NEXT_TELEMETRY_DISABLED: "1"

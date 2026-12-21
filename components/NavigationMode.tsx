@@ -56,6 +56,7 @@ export default function NavigationMode({
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerSource, setTimerSource] = useState<"gps" | "simulation" | null>(null);
   const [timerReady, setTimerReady] = useState(false);
+  const [simulationPaused, setSimulationPaused] = useState(false);
 
   useEffect(() => {
     if (!active) return;
@@ -212,7 +213,7 @@ export default function NavigationMode({
   }, [active, insideDeliveryZone, movementStatus, showTimerTest, timerSource]);
 
   useEffect(() => {
-    if (!timerSource || timerSeconds <= 0) return;
+    if (!timerSource || timerSeconds <= 0 || (timerSource === "simulation" && simulationPaused)) return;
     const timeout = window.setTimeout(() => {
       setTimerSeconds((seconds) => {
         if (seconds <= 1) {
@@ -223,12 +224,13 @@ export default function NavigationMode({
       });
     }, 1000);
     return () => window.clearTimeout(timeout);
-  }, [timerSource, timerSeconds]);
+  }, [timerSource, timerSeconds, simulationPaused]);
 
   function startSimulationStop() {
     setShowTimerTest(true);
     setSimulatedMovement("stopped");
     setTimerSource("simulation");
+    setSimulationPaused(false);
     setTimerSeconds(300);
     setTimerReady(false);
   }
@@ -238,6 +240,12 @@ export default function NavigationMode({
     setTimerSource(null);
     setTimerSeconds(0);
     setTimerReady(false);
+    setSimulationPaused(false);
+  }
+
+  function toggleSimulationPause() {
+    if (timerSource !== "simulation" || timerReady) return;
+    setSimulationPaused((paused) => !paused);
   }
 
   function resetTimerSimulation() {
@@ -245,6 +253,7 @@ export default function NavigationMode({
     setTimerSource(null);
     setTimerSeconds(0);
     setTimerReady(false);
+    setSimulationPaused(false);
   }
 
   function startGpsStopTimer() {
@@ -357,10 +366,11 @@ export default function NavigationMode({
               <strong>{simulatedMovement === "moving" ? "En déplacement" : "À l'arrêt"}</strong>
             </div>
             <div className="timer-countdown" aria-live="polite">
-              <span>{timerReady ? "5 minutes écoulées" : timerSource === "simulation" ? "Compte à rebours en cours" : "En attente d'un arrêt simulé"}</span>
+              <span>{timerReady ? "5 minutes écoulées" : timerSource === "simulation" ? (simulationPaused ? "Chronomètre en pause" : "Compte à rebours en cours") : "En attente d'un arrêt simulé"}</span>
               <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
             </div>
             <div className="timer-test-actions">
+              <button type="button" onClick={toggleSimulationPause} disabled={timerSource !== "simulation" || timerReady}>{simulationPaused ? "Reprendre le chronomètre" : "Mettre en pause"}</button>
               <button type="button" onClick={simulateMovement}>Simuler le redémarrage (annuler)</button>
               <button type="button" onClick={startSimulationStop}>Simuler un arrêt (5 min)</button>
               <button type="button" onClick={() => { setTimerSeconds((seconds) => Math.max(0, seconds - 60)); if (timerSeconds <= 60 && timerSource === "simulation") setTimerReady(true); }} disabled={timerSource !== "simulation" || timerReady}>Avancer de 1 minute</button>
