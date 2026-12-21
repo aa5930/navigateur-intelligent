@@ -6,7 +6,7 @@ import RouteMap from "@/components/RouteMap";
 import NavigationMode from "@/components/NavigationMode";
 
 type Stop = { id: string; name: string };
-type TourStep = { id: string; kind: "Chargement" | "Livraison"; place: string };
+type TourStep = { id: string; kind: "Chargement" | "Livraison" | "Retour au dépôt"; place: string };
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[] };
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 type RoutePreview = {
@@ -155,6 +155,8 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
 
   const uniqueCandidates = lines.flatMap((line) => line.match(/\b[A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+(?:[ -][A-ZÀ-ÖØ-Þ][a-zà-öø-ÿ'-]+){0,2}\b/g) ?? []);
   const fallback = [...new Set(uniqueCandidates.map(normalizePlace).filter((name) => name.length > 2 && !/^(Lundi|Mardi|Mercredi|Jeudi|Vendredi|Samedi|Dimanche|D[eé]part|Livraison|Chargement|Pr[eé]chargement|BHS|CBS|T[eé]l|T[eé]l[eé]phone|Pour)$/i.test(name)))];
+  if (steps.length > 0) addStep("Retour au dépôt", DEPOT_ADDRESS);
+
   const plan: ParsedPlan = {
     day: dayMatch ? dayMatch[1].charAt(0).toUpperCase() + dayMatch[1].slice(1).toLowerCase() : "",
     departure: timeMatch ? timeMatch[1] + "h" + (timeMatch[2] || "") : "",
@@ -206,7 +208,11 @@ export default function Home() {
     return () => window.clearInterval(interval);
   }, []);
 
-  const navigationSteps = useMemo(() => tourSteps.length ? tourSteps : stops.map((stop, index) => ({ id: stop.id || String(index), kind: "Étape", place: stop.name })), [tourSteps, stops]);
+  const navigationSteps = useMemo(() => {
+    const base = tourSteps.length ? tourSteps : stops.map((stop, index) => ({ id: stop.id || String(index), kind: "Étape", place: stop.name }));
+    if (!base.length || base[base.length - 1].kind === "Retour au dépôt") return base;
+    return [...base, { id: "return-depot", kind: "Retour au dépôt", place: DEPOT_ADDRESS }];
+  }, [tourSteps, stops]);
 
   const routeMarkers = useMemo(() => routePreview ? [
     { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.depot.coordinate },
@@ -216,6 +222,7 @@ export default function Home() {
   const mapsUrl = useMemo(() => {
     const orderedPlaces = tourSteps.length ? tourSteps.map((step) => step.place) : stops.map((stop) => stop.name);
     if (orderedPlaces.length < 1) return "";
+    if (orderedPlaces[orderedPlaces.length - 1] !== DEPOT_ADDRESS) orderedPlaces.push(DEPOT_ADDRESS);
     const origin = encodeURIComponent(DEPOT_ADDRESS);
     const destination = encodeURIComponent(orderedPlaces[orderedPlaces.length - 1]);
     const waypoints = orderedPlaces.slice(0, -1).map((place) => encodeURIComponent(place)).join("%7C");
@@ -226,6 +233,7 @@ export default function Home() {
     const routeStops = tourSteps.length
       ? tourSteps.map((step) => ({ kind: step.kind, place: step.place }))
       : stops.map((stop) => ({ kind: "Étape", place: stop.name }));
+    if (routeStops.length && routeStops[routeStops.length - 1].kind !== "Retour au dépôt") routeStops.push({ kind: "Retour au dépôt", place: DEPOT_ADDRESS });
     if (!routeStops.length) {
       setRouteError("Ajoute d’abord au moins une livraison ou un chargement.");
       setRoutePreview(null);
