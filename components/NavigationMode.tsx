@@ -520,6 +520,7 @@ export default function NavigationMode({
       }
       trafficPollBusyRef.current = true;
       setTrafficNextCheckAt(null);
+      let analysisCompleted = false;
       setTrafficAnalysisInProgress(true);
       setTrafficMonitorStatus("Surveillance active · analyse du trafic sur le parcours restant…");
       try {
@@ -556,6 +557,9 @@ export default function NavigationMode({
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Analyse TomTom indisponible.");
         if (disposed) return;
+        // La réponse TomTom est reçue et valide : l'analyse est terminée.
+        // Le compte à rebours ne pourra démarrer qu'après le traitement et la voix.
+        analysisCompleted = true;
         const allIncidents = (Array.isArray(data.incidents) ? data.incidents : []) as TrafficIncident[];
         const nextIncidentRouteEnds = new Map<string, number>();
         const previousIncidentRouteEnds = new Map(trafficKnownRouteEndsRef.current);
@@ -699,10 +703,11 @@ export default function NavigationMode({
         trafficPollBusyRef.current = false;
         setTrafficAnalysisInProgress(false);
       }
+      return analysisCompleted;
     };
 
-    // Le premier contrôle démarre après 10 secondes. Chaque contrôle suivant
-    // est programmé 5 minutes après la fin réelle de l'analyse précédente.
+    // Le compte à rebours n'est jamais utilisé pour attendre le premier contrôle.
+    // Il ne démarre qu'après une réponse TomTom valide et la fin des annonces vocales.
     const scheduleNextCheck = (delayMs: number) => {
       if (disposed) return;
       const nextCheckAt = Date.now() + delayMs;
@@ -710,18 +715,31 @@ export default function NavigationMode({
       setTrafficNextCheckAt(nextCheckAt);
       scheduledCheckTimeout = window.setTimeout(() => {
         setTrafficNextCheckAt(null);
-        // Sur iPhone, l'obtention du premier fix GPS peut prendre plus de 10 secondes.
-        // Réessayer rapidement tant qu'aucune position n'est disponible, sans attendre 5 minutes.
-        if (!latestPositionRef.current) {
-          setTrafficMonitorStatus("Surveillance active · attente de la première position GPS.");
-          scheduleNextCheck(5000);
-          return;
-        }
-        void pollTraffic().finally(() => scheduleNextCheck(TRAFFIC_POLL_INTERVAL_MS));
+        void runTrafficCheck();
       }, delayMs);
     };
 
-    scheduleNextCheck(10000);
+    // En cas d'échec ou d'absence de GPS, on réessaie sans lancer le compte à rebours.
+    const runTrafficCheck = async () => {
+      if (disposed) return;
+      if (!latestPositionRef.current) {
+        setTrafficMonitorStatus("Surveillance active · attente de la première position GPS.");
+        scheduledCheckTimeout = window.setTimeout(runTrafficCheck, 5000);
+        return;
+      }
+      const completed = await pollTraffic();
+      if (disposed) return;
+      if (completed) {
+        scheduleNextCheck(TRAFFIC_POLL_INTERVAL_MS);
+      } else {
+        setTrafficNextCheckAt(null);
+        scheduledCheckTimeout = window.setTimeout(runTrafficCheck, 15000);
+      }
+    };
+
+    // Premier contrôle après 10 secondes, sans chronomètre affiché.
+    setTrafficNextCheckAt(null);
+    scheduledCheckTimeout = window.setTimeout(runTrafficCheck, 10000);
 
     return () => {
       disposed = true;
@@ -997,10 +1015,10 @@ export default function NavigationMode({
         <div className="traffic-cycle-card" role="status" aria-live="polite">
           <div className="traffic-cycle-copy">
             <strong>Surveillance automatique des bouchons</strong>
-            <span>{trafficAnalysisInProgress ? "Analyse du parcours en cours…" : "Prochaine analyse dans"}</span>
+            <span>{trafficAnalysisInProgress ? "Analyse du parcours en cours…" : trafficNextCheckAt === null ? "En attente du résultat de l'analyse" : "Prochaine analyse dans"}</span>
           </div>
           <strong className={trafficAnalysisInProgress ? "traffic-cycle-time is-running" : "traffic-cycle-time"}>
-            {trafficAnalysisInProgress ? "EN COURS" : formattedTrafficCountdown}
+            {trafficAnalysisInProgress ? "EN COURS" : trafficNextCheckAt === null ? "EN ATTENTE" : formattedTrafficCountdown}
           </strong>
         </div>
       )}
