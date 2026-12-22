@@ -85,6 +85,7 @@ export default function NavigationMode({
   const previousSpeedFix = useRef<(Position & { accuracy: number; timestamp: number }) | null>(null);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [gpsFixAt, setGpsFixAt] = useState<number | null>(null);
+  const gpsFixAtRef = useRef<number | null>(null);
   const [insideDeliveryZone, setInsideDeliveryZone] = useState(false);
   const [dayFinished, setDayFinished] = useState(false);
   const dayCompletionStarted = useRef(false);
@@ -110,7 +111,9 @@ export default function NavigationMode({
           longitude: result.coords.longitude,
         };
         setPosition(next);
-        setGpsFixAt(Date.now());
+        const fixTime = Date.now();
+        gpsFixAtRef.current = fixTime;
+        setGpsFixAt(fixTime);
         latestPositionRef.current = next;
         onPositionChange(next);
 
@@ -191,6 +194,7 @@ export default function NavigationMode({
       },
       (geoError) => {
         setPosition(null);
+        gpsFixAtRef.current = null;
         setGpsFixAt(null);
         onPositionChange(null);
         setInsideDeliveryZone(false);
@@ -448,7 +452,8 @@ export default function NavigationMode({
   useEffect(() => {
     if (!timerSource || timerSeconds <= 0) return;
     const timeout = window.setTimeout(() => {
-      if (gpsFixAt === null || Date.now() - gpsFixAt > 20000 || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt") {
+      const latestFixAt = gpsFixAtRef.current;
+      if (latestFixAt === null || Date.now() - latestFixAt > 20000 || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt") {
         setTimerSource(null);
         setTimerSeconds(0);
         setTimerReady(false);
@@ -463,7 +468,7 @@ export default function NavigationMode({
       });
     }, 1000);
     return () => window.clearTimeout(timeout);
-  }, [timerSource, timerSeconds, gpsFixAt, active, insideDeliveryZone, movementStatus]);
+  }, [timerSource, timerSeconds, active, insideDeliveryZone, movementStatus]);
 
   const mapsUrl =
     currentStep && position
@@ -498,6 +503,7 @@ export default function NavigationMode({
       setExpanded(false);
       setSpeedKmh(null);
       setPosition(null);
+      gpsFixAtRef.current = null;
       setGpsFixAt(null);
       speedSamples.current = [];
       movingFixes.current = 0;
@@ -545,6 +551,7 @@ export default function NavigationMode({
     setExpanded(false);
     setSpeedKmh(null);
     setPosition(null);
+    gpsFixAtRef.current = null;
     setGpsFixAt(null);
     speedSamples.current = [];
     movingFixes.current = 0;
@@ -562,6 +569,7 @@ export default function NavigationMode({
     latestPositionRef.current = null;
     setActive(false);
     setPosition(null);
+    gpsFixAtRef.current = null;
     setGpsFixAt(null);
     setExpanded(false);
     setLocationStatus("Suivi GPS arrêté");
