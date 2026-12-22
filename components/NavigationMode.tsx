@@ -5,6 +5,7 @@ import RouteMap from "@/components/RouteMap";
 
 type TourStep = { id: string; kind: string; place: string };
 type Position = { latitude: number; longitude: number };
+type GeofenceGeoJSON = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
 
 const DELIVERY_ZONE_RADIUS_METERS = 50;
 const DEPOT_ZONE_RADIUS_METERS = 500;
@@ -12,6 +13,28 @@ const MAX_GPS_ACCURACY_METERS = 25;
 
 function normalizePlace(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function pointInRing(longitude: number, latitude: number, ring: number[][]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    const intersects = ((yi > latitude) !== (yj > latitude)) &&
+      (longitude < ((xj - xi) * (latitude - yi)) / ((yj - yi) || Number.EPSILON) + xi);
+    if (intersects) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInGeofence(longitude: number, latitude: number, geometry: GeofenceGeoJSON) {
+  const inPolygon = (rings: number[][][]) => {
+    if (!rings.length || !pointInRing(longitude, latitude, rings[0])) return false;
+    return !rings.slice(1).some((hole) => pointInRing(longitude, latitude, hole));
+  };
+  return geometry.type === "Polygon"
+    ? inPolygon(geometry.coordinates)
+    : geometry.coordinates.some(inPolygon);
 }
 
 function distanceMeters(a: Position, b: Position) {
@@ -36,7 +59,7 @@ export default function NavigationMode({
   steps: TourStep[];
   onPositionChange: (position: Position | null) => void;
   routeGeometry: [number, number][];
-  routeMarkers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number }[];
+  routeMarkers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON }[];
   onStepCompleted?: (stepIndex: number, step: TourStep, completedAt: string) => void;
 }) {
   const [active, setActive] = useState(false);
@@ -196,19 +219,26 @@ export default function NavigationMode({
     (isDepotStep ? movementStatus === "À l’arrêt" && insideDeliveryZone : true);
   const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : (currentDeliveryMarker?.geofenceRadiusMeters ?? DELIVERY_ZONE_RADIUS_METERS);
   const deliveryZone = currentDeliveryMarker
-    ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius }
+    ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius, geoJSON: currentDeliveryMarker.geofenceGeoJSON }
     : null;
   useEffect(() => {
     if (!position || !currentDeliveryMarker || gpsAccuracy === null || gpsAccuracy > MAX_GPS_ACCURACY_METERS) {
       setInsideDeliveryZone(false);
       return;
     }
-    const radius = currentZoneRadius;
+    if (currentDeliveryMarker.geofenceGeoJSON) {
+      setInsideDeliveryZone(pointInGeofence(
+        position.longitude,
+        position.latitude,
+        currentDeliveryMarker.geofenceGeoJSON,
+      ));
+      return;
+    }
     const distance = distanceMeters(position, {
       latitude: currentDeliveryMarker.coordinate[1],
       longitude: currentDeliveryMarker.coordinate[0],
     });
-    setInsideDeliveryZone(distance <= radius);
+    setInsideDeliveryZone(distance <= currentZoneRadius);
   }, [position, currentDeliveryMarker, currentStep?.kind, gpsAccuracy, currentZoneRadius]);
 
   // Chronomètre passif : il démarre après confirmation GPS d’un arrêt dans un rayon
@@ -415,7 +445,7 @@ export default function NavigationMode({
         <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
           <strong>{insideDeliveryZone ? (isDepotStep ? "À proximité du dépôt" : "À proximité du repère de livraison") : (isDepotStep ? "Repère du dépôt non atteint" : "En approche de l’étape")}</strong>
           <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : "Zone cartographique adaptée au lieu · rayon estimé : " + (currentZoneRadius >= 1000 ? (currentZoneRadius / 1000).toFixed(1).replace(".", ",") + " km" : currentZoneRadius + " m") + " autour de " + currentStep.place) : "Repère cartographique indisponible."}</span>
-          <small>La position GPS vérifie la proximité du site. Pour un chargement ou une livraison, le chronomètre démarre après confirmation d’un arrêt dans la zone adaptée au lieu et valide automatiquement l’étape après 5 minutes. La validation manuelle reste disponible. Vérifier le lieu exact et ne jamais manipuler l’écran en conduisant.</small>
+          <small>La position GPS vérifie si le camion se trouve dans le contour cartographique du lieu (ou dans un rayon de secours si aucun contour n’est disponible). Pour un chargement ou une livraison, le chronomètre démarre après confirmation d’un arrêt dans cette zone et valide automatiquement l’étape après 5 minutes. La validation manuelle reste disponible. Vérifier le lieu exact et ne jamais manipuler l’écran en conduisant.</small>
         </div>
       )}
       {displayStep ? (
@@ -497,7 +527,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité et le chronomètre sont des indications GPS approximatives. Pour un chargement ou une livraison, le compte à rebours démarre après confirmation GPS d’un arrêt dans la zone géographique adaptée au lieu. Le retour au dépôt conserve un rayon de 500 m. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Pour un chargement ou une livraison, le compte à rebours démarre après confirmation GPS d’un arrêt à l’intérieur du contour cartographique du lieu, ou dans un rayon de secours si aucun contour n’est disponible. Le retour au dépôt conserve un rayon de 500 m. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
