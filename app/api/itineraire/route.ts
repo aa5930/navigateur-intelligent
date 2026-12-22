@@ -260,8 +260,8 @@ export async function POST(request: Request) {
         "nexstone — carrière du tillet (60660)": "Cires-lès-Mello, Oise, France",
       };
       const query = name === DEPOT ? name : (placeAliases[normalized] || name + ", Nord, France");
-      const fallbackQuery = normalized === "carrière de limont-fontaine" || normalized === "carriere de limont-fontaine"
-        ? "Limont-Fontaine, Nord, France"
+      const fallbackQuery = normalized === "carrière de limont-fontaine" || normalized === "carriere de limont-fontaine" || normalized === "acbs" || normalized === "cbs"
+        ? "Carrières du Bassin de la Sambre, Route de Saint-Rémy-du-Nord, 59330 Limont-Fontaine, France"
         : "";
       const candidates = [query, fallbackQuery].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
       let found: { lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null = null;
