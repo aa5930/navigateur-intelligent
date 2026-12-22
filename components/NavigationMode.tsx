@@ -82,12 +82,14 @@ export default function NavigationMode({
   routeGeometry,
   routeMarkers,
   onStepCompleted,
+  onActiveChange,
 }: {
   steps: TourStep[];
   onPositionChange: (position: Position | null) => void;
   routeGeometry: [number, number][];
   routeMarkers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON }[];
   onStepCompleted?: (stepIndex: number, step: TourStep, completedAt: string) => void;
+  onActiveChange?: (active: boolean) => void;
 }) {
   const [active, setActive] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -126,6 +128,10 @@ export default function NavigationMode({
   const [timerSource, setTimerSource] = useState<"gps" | null>(null);
   const [timerReady, setTimerReady] = useState(false);
   const timerStepId = useRef<string | null>(null);
+
+  useEffect(() => {
+    onActiveChange?.(active);
+  }, [active, onActiveChange]);
 
   useEffect(() => {
     if (trafficNextCheckAt === null) return;
