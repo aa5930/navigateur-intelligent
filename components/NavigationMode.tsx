@@ -36,7 +36,7 @@ export default function NavigationMode({
   steps: TourStep[];
   onPositionChange: (position: Position | null) => void;
   routeGeometry: [number, number][];
-  routeMarkers: { name: string; kind: string; coordinate: [number, number] }[];
+  routeMarkers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number }[];
   onStepCompleted?: (stepIndex: number, step: TourStep, completedAt: string) => void;
 }) {
   const [active, setActive] = useState(false);
@@ -194,7 +194,7 @@ export default function NavigationMode({
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
     (isDepotStep ? movementStatus === "À l’arrêt" && insideDeliveryZone : true);
-  const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : DELIVERY_ZONE_RADIUS_METERS;
+  const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : (currentDeliveryMarker?.geofenceRadiusMeters ?? DELIVERY_ZONE_RADIUS_METERS);
   const deliveryZone = currentDeliveryMarker
     ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius }
     : null;
@@ -388,7 +388,7 @@ export default function NavigationMode({
             <span>{timerSource === "gps" ? (timerReady ? "5 minutes écoulées — passage automatique à l’étape suivante" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
             <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
           </div>
-          <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans un rayon de 50 m du lieu. Tout mouvement, signal GPS imprécis ou sortie de zone l’annule et le remet à zéro.</small>
+          <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans la zone cartographique du lieu. Tout mouvement, signal GPS imprécis ou sortie de zone l’annule et le remet à zéro.</small>
           {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées : passage automatique à l’étape suivante.</p>}
           <small>Après 5 minutes d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante.</small>
         </div>
@@ -415,7 +415,7 @@ export default function NavigationMode({
         <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
           <strong>{insideDeliveryZone ? (isDepotStep ? "À proximité du dépôt" : "À proximité du repère de livraison") : (isDepotStep ? "Repère du dépôt non atteint" : "En approche de l’étape")}</strong>
           <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : "Repère indicatif dans un rayon de 50 m autour de " + currentStep.place) : "Repère cartographique indisponible."}</span>
-          <small>La position GPS vérifie la proximité du site. Pour un chargement ou une livraison, le chronomètre démarre après confirmation d’un arrêt dans un rayon de 50 m et valide automatiquement l’étape après 5 minutes. La validation manuelle reste disponible. Vérifier le lieu exact et ne jamais manipuler l’écran en conduisant.</small>
+          <small>La position GPS vérifie la proximité du site. Pour un chargement ou une livraison, le chronomètre démarre après confirmation d’un arrêt dans la zone adaptée au lieu et valide automatiquement l’étape après 5 minutes. La validation manuelle reste disponible. Vérifier le lieu exact et ne jamais manipuler l’écran en conduisant.</small>
         </div>
       )}
       {displayStep ? (
@@ -497,7 +497,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité et le chronomètre sont des indications GPS approximatives. Pour un chargement ou une livraison, le compte à rebours démarre après confirmation GPS d’un arrêt dans un rayon de 50 m. Le retour au dépôt conserve un rayon de 500 m. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Pour un chargement ou une livraison, le compte à rebours démarre après confirmation GPS d’un arrêt dans la zone géographique adaptée au lieu. Le retour au dépôt conserve un rayon de 500 m. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
