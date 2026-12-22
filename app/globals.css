@@ -348,3 +348,22 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .account-auth-tabs button{border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:#102034;color:#cbd8e6;font-size:10px;font-weight:700;cursor:pointer}
 .account-auth-tabs button.active{background:#29445a;border-color:var(--accent);color:#fff}
 .account-auth-form>.account-google{min-height:42px}
+
+
+/* Menu principal compact et navigation par rubriques */
+.home-top-actions{position:relative}
+.app-menu{position:relative}
+.app-menu-trigger{display:inline-flex;align-items:center;gap:10px;padding:9px 13px;border:1px solid rgba(168,240,120,.35);border-radius:20px;background:#172b40;color:#f4f7fb;font-size:12px;font-weight:800;cursor:pointer}
+.app-menu-trigger span{color:var(--accent);font-size:14px}
+.app-menu-dropdown{position:absolute;top:calc(100% + 8px);right:0;z-index:1000;min-width:190px;padding:7px;border:1px solid rgba(168,240,120,.25);border-radius:13px;background:#102034;box-shadow:0 12px 30px rgba(0,0,0,.35);display:grid;gap:4px}
+.app-menu-dropdown button{width:100%;padding:11px 12px;border:0;border-radius:8px;background:transparent;color:#e8f0f7;text-align:left;font-size:12px;font-weight:700;cursor:pointer}
+.app-menu-dropdown button:hover,.app-menu-dropdown button:focus-visible{background:#20384f;color:var(--accent);outline:none}
+.settings-panel{margin-top:18px}
+.settings-panel .push-panel{margin:0;padding:0;border:0;background:transparent}
+.settings-panel .section-heading{margin-bottom:18px}
+@media(max-width:520px){
+  .home-top-actions{flex-direction:row;align-items:center;gap:7px}
+  .app-menu-trigger{padding:8px 10px;font-size:11px}
+  .point-editor-shortcut{font-size:9px;padding:6px 7px}
+  .home-top-actions .top-pill{font-size:8px;padding:6px 7px}
+}
