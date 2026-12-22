@@ -684,6 +684,13 @@ export default function NavigationMode({
       setTrafficNextCheckAt(nextCheckAt);
       scheduledCheckTimeout = window.setTimeout(() => {
         setTrafficNextCheckAt(null);
+        // Sur iPhone, l'obtention du premier fix GPS peut prendre plus de 10 secondes.
+        // Réessayer rapidement tant qu'aucune position n'est disponible, sans attendre 5 minutes.
+        if (!latestPositionRef.current) {
+          setTrafficMonitorStatus("Surveillance active · attente de la première position GPS.");
+          scheduleNextCheck(5000);
+          return;
+        }
         void pollTraffic().finally(() => scheduleNextCheck(TRAFFIC_POLL_INTERVAL_MS));
       }, delayMs);
     };
@@ -952,7 +959,7 @@ export default function NavigationMode({
 
 
       {!active ? (
-        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficKnownRouteEndsRef.current.clear(); trafficProgressMetersRef.current = null; trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
+        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficKnownRouteEndsRef.current.clear(); trafficProgressMetersRef.current = null; trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); speakTrafficText("Le suivi du trafic est activé. Les bouchons et les perturbations seront annoncés pendant votre trajet."); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
           <span>Démarrer le suivi GPS</span><span className="button-arrow">⌖</span>
         </button>
       ) : (
