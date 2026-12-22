@@ -284,9 +284,12 @@ export default function NavigationMode({
           setTrafficMonitorStatus("Fin du tracé restant · surveillance des incidents terminée.");
           return;
         }
+        const supabase = getSupabaseBrowserClient();
+        const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
+        if (!session?.user) throw new Error("Session expirée : reconnecte-toi pour poursuivre la surveillance du trafic.");
         const response = await fetch("/api/trafic/itinerary", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
           cache: "no-store",
           body: JSON.stringify({ geometry: remainingGeometry }),
         });
