@@ -6,7 +6,7 @@ import "leaflet/dist/leaflet.css";
 type Position = { latitude: number; longitude: number };
 type Props = {
   geometry: [number, number][];
-  markers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][][] | number[][][] } }[];
+  markers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] } }[];
   currentPosition?: Position | null;
   deliveryZone?: { center: [number, number]; radiusMeters: number; geoJSON?: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][][] | number[][][] } } | null;
   followCurrentPosition?: boolean;
