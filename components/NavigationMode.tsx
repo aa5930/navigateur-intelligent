@@ -99,6 +99,9 @@ export default function NavigationMode({
   const [error, setError] = useState("");
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
   const [trafficMonitorStatus, setTrafficMonitorStatus] = useState("Surveillance du trafic inactive");
+  const [trafficNextCheckAt, setTrafficNextCheckAt] = useState<number | null>(null);
+  const [trafficClock, setTrafficClock] = useState(() => Date.now());
+  const [trafficAnalysisInProgress, setTrafficAnalysisInProgress] = useState(false);
   const [voiceAnnouncementsEnabled, setVoiceAnnouncementsEnabled] = useState(true);
   const voiceAnnouncementsEnabledRef = useRef(true);
   const frenchVoicesRef = useRef<SpeechSynthesisVoice[]>([]);
@@ -123,6 +126,20 @@ export default function NavigationMode({
   const [timerSource, setTimerSource] = useState<"gps" | null>(null);
   const [timerReady, setTimerReady] = useState(false);
   const timerStepId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (trafficNextCheckAt === null) return;
+    const countdownInterval = window.setInterval(() => setTrafficClock(Date.now()), 1000);
+    return () => window.clearInterval(countdownInterval);
+  }, [trafficNextCheckAt]);
+
+  const trafficSecondsRemaining = trafficNextCheckAt === null
+    ? null
+    : Math.max(0, Math.ceil((trafficNextCheckAt - trafficClock) / 1000));
+  const formattedTrafficCountdown = trafficSecondsRemaining === null
+    ? "—"
+    : String(Math.floor(trafficSecondsRemaining / 60)).padStart(2, "0") + ":" +
+      String(trafficSecondsRemaining % 60).padStart(2, "0");
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -348,11 +365,12 @@ export default function NavigationMode({
   useEffect(() => {
     if (!active || routeGeometry.length < 2) {
       setTrafficMonitorStatus(active ? "Tracé indisponible : surveillance trafic non démarrée" : "Surveillance du trafic inactive");
+      setTrafficNextCheckAt(null);
+      setTrafficAnalysisInProgress(false);
       return;
     }
     let disposed = false;
-    let intervalId: number | undefined;
-    let initialTimeout: number | undefined;
+    let scheduledCheckTimeout: number | undefined;
 
     const sendTrafficPush = async (title: string, message: string) => {
       const supabase = getSupabaseBrowserClient();
@@ -385,6 +403,8 @@ export default function NavigationMode({
         return;
       }
       trafficPollBusyRef.current = true;
+      setTrafficNextCheckAt(null);
+      setTrafficAnalysisInProgress(true);
       setTrafficMonitorStatus("Surveillance active · analyse du trafic sur le parcours restant…");
       try {
         let nearestIndex = 0;
@@ -522,18 +542,28 @@ export default function NavigationMode({
         setTrafficMonitorStatus("Surveillance active · erreur d’analyse : " + (error instanceof Error ? error.message : "trafic indisponible"));
       } finally {
         trafficPollBusyRef.current = false;
+        setTrafficAnalysisInProgress(false);
       }
     };
 
-    initialTimeout = window.setTimeout(() => {
-      void pollTraffic();
-      intervalId = window.setInterval(() => void pollTraffic(), TRAFFIC_POLL_INTERVAL_MS);
-    }, 10000);
+    // Le premier contrôle démarre après 10 secondes. Chaque contrôle suivant
+    // est programmé 5 minutes après la fin réelle de l'analyse précédente.
+    const scheduleNextCheck = (delayMs: number) => {
+      if (disposed) return;
+      const nextCheckAt = Date.now() + delayMs;
+      setTrafficClock(Date.now());
+      setTrafficNextCheckAt(nextCheckAt);
+      scheduledCheckTimeout = window.setTimeout(() => {
+        setTrafficNextCheckAt(null);
+        void pollTraffic().finally(() => scheduleNextCheck(TRAFFIC_POLL_INTERVAL_MS));
+      }, delayMs);
+    };
+
+    scheduleNextCheck(10000);
 
     return () => {
       disposed = true;
-      if (initialTimeout !== undefined) window.clearTimeout(initialTimeout);
-      if (intervalId !== undefined) window.clearInterval(intervalId);
+      if (scheduledCheckTimeout !== undefined) window.clearTimeout(scheduledCheckTimeout);
       trafficPollBusyRef.current = false;
     };
   }, [active, routeGeometry]);
@@ -790,7 +820,7 @@ export default function NavigationMode({
           Réécouter tous les bouchons
         </button>}
       </div>
-      <small className="navigation-hint">Voix par défaut : Amélie (fr-CA) lorsqu’elle est disponible sur cet appareil. Analyse automatique au démarrage puis toutes les 5 minutes. Les mêmes bouchons ne sont pas répétés : seuls les nouveaux incidents ou les changements importants sont annoncés. La page doit rester ouverte au premier plan.</small>
+
 
       {!active ? (
         <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le premier contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
@@ -801,7 +831,18 @@ export default function NavigationMode({
       )}
 
       {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} followCurrentPosition={false} trafficEnabled /></div>}
-      {active && <p className="navigation-hint" role="status" aria-live="polite">{trafficMonitorStatus} · contrôles toutes les 5 minutes. Garde la page ouverte pendant le suivi GPS.</p>}
+      {active && (
+        <div className="traffic-cycle-card" role="status" aria-live="polite">
+          <div className="traffic-cycle-copy">
+            <strong>Surveillance automatique des bouchons</strong>
+            <span>{trafficAnalysisInProgress ? "Analyse du parcours en cours…" : "Prochaine analyse dans"}</span>
+          </div>
+          <strong className={trafficAnalysisInProgress ? "traffic-cycle-time is-running" : "traffic-cycle-time"}>
+            {trafficAnalysisInProgress ? "EN COURS" : formattedTrafficCountdown}
+          </strong>
+        </div>
+      )}
+      {active && <p className="navigation-hint" role="status" aria-live="polite">{trafficMonitorStatus}</p>}
 
       {currentStep && (
         <div className="gps-timer-panel">
