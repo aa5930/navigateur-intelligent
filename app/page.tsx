@@ -405,7 +405,9 @@ export default function Home() {
             await new Promise((resolve) => window.setTimeout(resolve, 800 * (attempt + 1)));
             continue;
           }
-          throw new Error(message);
+          // Une erreur 4xx est définitive pour cette requête : ne pas la répéter trois fois.
+          analysisError = message;
+          break;
         }
         incidentData = parsed;
         analysisError = "";
@@ -421,7 +423,7 @@ export default function Home() {
 
     if (!incidentData) {
       setTrafficIncidentStatus("error");
-      setTrafficIncidentMessage("Le contrôle du trafic n’a pas abouti après 3 tentatives : " + (analysisError || "service TomTom momentanément indisponible.") + " Tu peux relancer l’analyse avec le bouton ci-dessous.");
+      setTrafficIncidentMessage("Le contrôle du trafic n’a pas abouti : " + (analysisError || "service TomTom momentanément indisponible.") + " Tu peux relancer l’analyse avec le bouton ci-dessous.");
       try {
         const pushResponse = await fetch("/api/push/send", {
           method: "POST",
@@ -429,7 +431,7 @@ export default function Home() {
           body: JSON.stringify({
             eventType: "traffic_alert",
             title: "Trafic non vérifié — relance possible",
-            body: ("Le contrôle du trafic a échoué après 3 tentatives : " + (analysisError || "TomTom indisponible") + ". Ouvre Navigateur Intelligent et appuie sur « Relancer l’analyse » pour réessayer.").slice(0, 220),
+            body: ("Le contrôle du trafic n’a pas abouti : " + (analysisError || "TomTom indisponible") + ". Ouvre Navigateur Intelligent et appuie sur « Relancer l’analyse » pour réessayer.").slice(0, 220),
           }),
         });
         const pushResult = await pushResponse.json().catch(() => ({}));
