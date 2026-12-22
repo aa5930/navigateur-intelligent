@@ -213,18 +213,31 @@ export default function NavigationMode({
     return Boolean(markerPlace && wantedCurrentPlace && markerPlace === wantedCurrentPlace);
   }) : undefined;
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
-  const isTimedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
+  const isDeliveryStep = currentStep?.kind === "Livraison";
+  const isTimedStop = currentStep?.kind === "Chargement" || isDeliveryStep;
   // Les étapes ordinaires peuvent être validées par un passager pendant le déplacement.
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
     (isDepotStep ? movementStatus === "À l’arrêt" && insideDeliveryZone : true);
   const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : currentStep?.kind === "Chargement" ? LOADING_ZONE_RADIUS_METERS : (currentDeliveryMarker?.geofenceRadiusMeters ?? DELIVERY_ZONE_RADIUS_METERS);
-  const deliveryZone = currentDeliveryMarker
+  const deliveryZone = currentDeliveryMarker && (!isDeliveryStep || currentDeliveryMarker.geofenceGeoJSON)
     ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius, geoJSON: isDepotStep || currentStep?.kind === "Chargement" ? undefined : currentDeliveryMarker.geofenceGeoJSON }
     : null;
   useEffect(() => {
     if (!position || !currentDeliveryMarker || gpsAccuracy === null || gpsAccuracy > MAX_GPS_ACCURACY_METERS) {
       setInsideDeliveryZone(false);
+      return;
+    }
+    if (isDeliveryStep) {
+      if (!currentDeliveryMarker.geofenceGeoJSON) {
+        setInsideDeliveryZone(false);
+        return;
+      }
+      setInsideDeliveryZone(pointInGeofence(
+        position.longitude,
+        position.latitude,
+        currentDeliveryMarker.geofenceGeoJSON,
+      ));
       return;
     }
     if (!isDepotStep && currentStep?.kind !== "Chargement" && currentDeliveryMarker.geofenceGeoJSON) {
@@ -240,7 +253,7 @@ export default function NavigationMode({
       longitude: currentDeliveryMarker.coordinate[0],
     });
     setInsideDeliveryZone(distance <= currentZoneRadius);
-  }, [position, currentDeliveryMarker, currentStep?.kind, isDepotStep, gpsAccuracy, currentZoneRadius]);
+  }, [position, currentDeliveryMarker, currentStep?.kind, isDepotStep, isDeliveryStep, gpsAccuracy, currentZoneRadius]);
 
   // Chronomètre passif : chargement dans un rayon GPS de 100 m autour de l’adresse précise,
   // livraison dans son contour cartographique. À la fin, l'étape avance automatiquement.
@@ -445,8 +458,8 @@ export default function NavigationMode({
       {currentStep && (
         <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
           <strong>{insideDeliveryZone ? (isDepotStep ? "À proximité du dépôt" : "À proximité du repère de livraison") : (isDepotStep ? "Repère du dépôt non atteint" : "En approche de l’étape")}</strong>
-          <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : currentDeliveryMarker?.geofenceGeoJSON ? "Contour géographique OpenStreetMap : " + currentStep.place : "Zone de secours autour de " + currentStep.place + " · rayon : " + (currentZoneRadius >= 1000 ? (currentZoneRadius / 1000).toFixed(1).replace(".", ",") + " km" : currentZoneRadius + " m")) : "Repère cartographique indisponible."}</span>
-          <small>La position GPS vérifie si le camion se trouve dans le contour cartographique du lieu (ou dans un rayon de secours si aucun contour n’est disponible). Pour un chargement ou une livraison, le chronomètre démarre après confirmation d’un arrêt dans cette zone et valide automatiquement l’étape après 5 minutes. La validation manuelle reste disponible. Vérifier le lieu exact et ne jamais manipuler l’écran en conduisant.</small>
+          <span>{isDeliveryStep && !currentDeliveryMarker?.geofenceGeoJSON ? "Contour communal indisponible — validation automatique désactivée." : deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : currentDeliveryMarker?.geofenceGeoJSON ? "Contour géographique OpenStreetMap : " + currentStep.place : "Zone de chargement autour de " + currentStep.place + " · rayon : " + currentZoneRadius + " m") : "Repère cartographique indisponible."}</span>
+          <small>Pour une livraison, seule la présence dans le contour réel de la commune déclenche le chronomètre. Si le contour manque, la validation automatique est bloquée. Pour un chargement, le rayon du repère reste utilisé. La validation manuelle reste disponible. Ne jamais manipuler l’écran en conduisant.</small>
         </div>
       )}
       {displayStep ? (
@@ -528,7 +541,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité et le chronomètre sont des indications GPS approximatives. Pour un chargement ou une livraison, le compte à rebours démarre après confirmation GPS d’un arrêt à l’intérieur du contour cartographique du lieu, ou dans un rayon de secours si aucun contour n’est disponible. Le retour au dépôt conserve un rayon de 500 m. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Pour une livraison, le compte à rebours démarre uniquement après confirmation GPS d’un arrêt à l’intérieur du contour communal réel ; si ce contour est indisponible, la validation automatique est bloquée. Pour un chargement, le rayon GPS du repère reste utilisé. Le retour au dépôt conserve un rayon de 500 m. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
