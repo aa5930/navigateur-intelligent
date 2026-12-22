@@ -463,9 +463,18 @@ export default function NavigationMode({
         trafficBaselineRef.current = true;
         trafficHadIncidentsRef.current = incidents.length > 0;
 
-        if (incidents.length === 0 && firstCheck) {
-          speakTrafficText("Surveillance du trafic activée. Aucune perturbation n'est détectée sur le parcours restant.");
-          await sendTrafficPush("Trajet — aucune perturbation", "Surveillance automatique activée : aucune perturbation TomTom détectée sur le parcours restant.");
+        if (firstCheck) {
+          // Le premier contrôle doit toujours être lu intégralement, même si les identifiants
+          // TomTom sont absents ou si la liste ne contient aucun changement détectable.
+          speakTrafficIncidents(incidents, true, undefined, announceRerouteAdvice);
+          if (incidents.length === 0) {
+            await sendTrafficPush("Trajet — aucune perturbation", "Surveillance automatique activée : aucune perturbation TomTom détectée sur le parcours restant.");
+          } else {
+            const first = incidents[0];
+            const description = [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description || "Incident sur le parcours";
+            const delay = first.delayMinutes !== null && first.delayMinutes !== undefined ? " · retard estimé : " + first.delayMinutes + " min" : "";
+            await sendTrafficPush("Perturbation sur ton trajet", description + delay + " · " + (first.severity || "niveau non précisé"));
+          }
         } else if (incidents.length === 0 && hadIncidents) {
           speakTrafficText("Information trafic. Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant. La voie semble dégagée.");
           await sendTrafficPush("Trafic — voie dégagée", "Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant.");
@@ -784,7 +793,7 @@ export default function NavigationMode({
       <small className="navigation-hint">Voix par défaut : Amélie (fr-CA) lorsqu’elle est disponible sur cet appareil. Analyse automatique au démarrage puis toutes les 5 minutes. Les mêmes bouchons ne sont pas répétés : seuls les nouveaux incidents ou les changements importants sont annoncés. La page doit rester ouverte au premier plan.</small>
 
       {!active ? (
-        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
+        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le premier contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
           <span>Démarrer le suivi GPS</span><span className="button-arrow">⌖</span>
         </button>
       ) : (
