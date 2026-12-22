@@ -55,10 +55,11 @@ jobs:
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          EXISTING=$(gh issue list --state open --search '"[Maintenance Agent]" in:title' --json number --jq '.[0].number // empty')
+          EXISTING=$(gh issue list --repo "$GH_REPO" --state open --search '"[Maintenance Agent]" in:title' --json number --jq '.[0].number // empty')
           if [ -z "$EXISTING" ]; then
-            gh issue create \
+            gh issue create --repo "$GH_REPO" \
               --title "[Maintenance Agent] Contrôle de production en échec" \
               --body "La surveillance automatique n'a pas pu valider tous les services de production. Consulte l'exécution GitHub Actions associée pour le détail des contrôles. Aucun correctif automatique n'a été appliqué."
           else
