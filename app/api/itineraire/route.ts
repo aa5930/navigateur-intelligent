@@ -1,3 +1,5 @@
+import { getAuthenticatedRequestUser } from "@/lib/supabase/request-auth";
+
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
@@ -204,6 +206,9 @@ async function readRouteSpeedLimits(routeCoordinates: [number, number][]): Promi
 
 
 export async function POST(request: Request) {
+  const user = await getAuthenticatedRequestUser(request);
+  if (!user) return Response.json({ error: "Authentification requise pour calculer un itinéraire." }, { status: 401 });
+
   try {
     const body = await request.json();
     const stops = body?.stops as InputStop[];
