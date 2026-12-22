@@ -1035,11 +1035,11 @@ export default function NavigationMode({
             <strong>Chronomètre indicatif — étape actuelle</strong>
           </div>
           <div className="timer-countdown" aria-live="polite">
-            <span>{timerSource === "gps" ? (timerReady ? timerDurationLabel + " écoulée" + (timerDurationMinutes > 1 ? "s" : "") + " — passage automatique à l’étape suivante" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
+            <span>{timerSource === "gps" ? (timerReady ? "Délai écoulé (" + timerDurationLabel + ") — passage automatique à l’étape suivante" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
             <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
           </div>
           <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans la zone cartographique du lieu. Tout mouvement, signal GPS imprécis ou sortie de zone l’annule et le remet à zéro.</small>
-          {timerReady && <p className="timer-ready-message">Les {timerDurationLabel} sont écoulées : passage automatique à l’étape suivante.</p>}
+          {timerReady && <p className="timer-ready-message">Le délai de {timerDurationLabel} est écoulé : passage automatique à l’étape suivante.</p>}
           <small>Après {timerDurationLabel} d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante.</small>
         </div>
       )}
