@@ -191,6 +191,26 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
 }
 
 export default function Home() {
+  const [authStatus, setAuthStatus] = useState<"checking" | "signed-in" | "signed-out">("checking");
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setAuthStatus("signed-out");
+      return;
+    }
+    let mounted = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (mounted) setAuthStatus(data.session?.user ? "signed-in" : "signed-out");
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (mounted) setAuthStatus(session?.user ? "signed-in" : "signed-out");
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
   const [activeMenu, setActiveMenu] = useState<"dashboard" | "connections" | "tours" | "settings">("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
   const [stops, setStops] = useState<Stop[]>([]);
@@ -350,16 +370,17 @@ export default function Home() {
     setRouteError("");
     try {
       const supabase = getSupabaseBrowserClient();
+      if (!supabase) throw new Error("Le service de compte n’est pas configuré.");
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) throw new Error("Connecte-toi pour calculer un itinéraire.");
       let mapPoints: { name: string; kind: string; latitude: number; longitude: number; radius_m: number }[] = [];
-      if (supabase) {
-        const { data: savedPoints } = await supabase
-          .from("map_points")
-          .select("name,kind,latitude,longitude,radius_m");
-        mapPoints = (savedPoints ?? []) as typeof mapPoints;
-      }
+      const { data: savedPoints } = await supabase
+        .from("map_points")
+        .select("name,kind,latitude,longitude,radius_m");
+      mapPoints = (savedPoints ?? []) as typeof mapPoints;
       const response = await fetch("/api/itineraire", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
         body: JSON.stringify({ stops: routeStops, mapPoints }),
       });
       const data = await response.json();
@@ -371,7 +392,7 @@ export default function Home() {
       try {
         const incidentResponse = await fetch("/api/trafic/itinerary", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
           body: JSON.stringify({ geometry: (data as RoutePreview).geometry }),
         });
         const incidentData = await incidentResponse.json();
@@ -522,6 +543,29 @@ export default function Home() {
   function removeCity(id: string) {
     setStops((current) => current.filter((stop) => stop.id !== id));
     setTourSteps([]);
+  }
+
+  if (authStatus === "checking") {
+    return <main className="shell"><section className="panel" aria-live="polite"><h1>Vérification de la connexion…</h1><p>Le site charge ton espace sécurisé.</p></section></main>;
+  }
+
+  if (authStatus !== "signed-in") {
+    return (
+      <main className="shell">
+        <header className="topbar"><a className="brand" href="#" aria-label="Trajet accueil"><span className="brand-mark">T</span><span>trajet<span className="brand-dot">.</span></span></a><span className="top-pill">ESPACE SÉCURISÉ</span></header>
+        <AccountHistory
+          steps={navigationSteps}
+          planDay={plan?.day ?? ""}
+          departureTime={plan?.departure ?? ""}
+          sourceText={rawText}
+          routeSaveToken={routeSaveToken}
+          onSavedTourIdChange={setSavedTourId}
+          view="connections"
+          visible={true}
+        />
+        <p className="safety-note">Connecte-toi ou crée un compte pour accéder au tableau de bord, aux tournées et aux paramètres.</p>
+      </main>
+    );
   }
 
   return (
