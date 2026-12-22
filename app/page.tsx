@@ -211,9 +211,16 @@ export default function Home() {
       void supabase.auth.signOut({ scope: "local" });
     };
     window.addEventListener("pagehide", handlePageHide);
+    // Sur une PWA iOS, pagehide n’est pas garanti à la fermeture depuis le sélecteur d’apps.
+    // visibilitychange est déclenché lorsque l’app passe réellement en arrière-plan.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") handlePageHide();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       mounted = false;
       window.removeEventListener("pagehide", handlePageHide);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       subscription.unsubscribe();
     };
   }, []);
@@ -758,7 +765,7 @@ export default function Home() {
             <p className="speed-limit-note">{routePreview.speedLimitNote || "Données cartographiques non disponibles."}</p>
             <p className="speed-limit-warning">Source : OpenStreetMap. Informations indicatives, non officielles et parfois incomplètes. Toujours vérifier les panneaux et la signalisation sur place.</p>
           </div>
-          <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} />
+          <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} trafficEnabled />
           <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
           <p className="map-note">{routePreview.note} Calcul basé sur OpenStreetMap / OSRM.</p>
           <section className="traffic-card traffic-live traffic-predeparture" aria-live="polite">
