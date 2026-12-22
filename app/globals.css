@@ -171,6 +171,10 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .map-traffic-chip strong{font-size:10px}
 .map-traffic-chip small{font-size:10px;color:#c4d0dc}
 .map-traffic-time{padding:7px 8px;border-radius:9px;background:rgba(11,20,35,.9);color:#d2deea;font-size:9px}
+.traffic-legend{display:flex;flex-wrap:wrap;gap:6px;padding:7px 9px;border:1px solid rgba(255,255,255,.16);border-radius:10px;background:rgba(11,20,35,.92);color:#f4f7fb;font-size:9px;box-shadow:0 2px 12px rgba(0,0,0,.2)}
+.traffic-legend span{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.traffic-legend i{display:inline-block;width:12px;height:4px;border-radius:4px}
+.traffic-green{background:#2eab30}.traffic-yellow{background:#f1bf40}.traffic-orange{background:#f18237}.traffic-red{background:#e70704}
 .map-recenter{position:absolute;z-index:501;left:10px;bottom:10px;pointer-events:auto;margin:0;border:1px solid rgba(168,240,120,.45);border-radius:9px;padding:9px 11px;background:rgba(11,20,35,.96);color:#c7f5a8;font-size:10px;font-weight:800;cursor:pointer;box-shadow:0 2px 12px rgba(0,0,0,.25)}
 .map-traffic-disclaimer{margin:7px 2px 0;color:var(--muted);font-size:9px;line-height:1.4}
 
@@ -214,21 +218,21 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 @media(prefers-reduced-motion:reduce){.day-confetti-piece{animation:none;top:15%}.day-celebration-content{animation:none}}
 
 
-/* Chronomètre d'arrêt et simulateur de test */
-.timer-test-panel {
+.gps-timer-panel{margin:16px 0;padding:14px;border:1px solid var(--border, #d7dce3);border-radius:14px}
+.gps-timer-panel {
   margin: 16px 0;
   padding: 14px;
   border: 1px solid var(--border, #d7dce3);
   border-radius: 14px;
   background: var(--card, rgba(127, 127, 127, 0.06));
 }
-.timer-test-heading, .timer-test-status, .timer-countdown {
+.gps-timer-heading, .timer-test-status, .timer-countdown {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.timer-test-heading button, .timer-test-actions button {
+.gps-timer-heading button, .timer-test-actions button {
   border: 1px solid var(--border, #cbd5e1);
   border-radius: 9px;
   padding: 8px 11px;
@@ -238,7 +242,7 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
   cursor: pointer;
 }
 .timer-test-content { display: grid; gap: 12px; margin-top: 12px; }
-.timer-test-content p { margin: 0; color: var(--muted-foreground, #64748b); font-size: .9rem; }
+.gps-timer-content p { margin: 0; color: var(--muted-foreground, #64748b); font-size: .9rem; }
 .timer-countdown {
   padding: 14px;
   border-radius: 12px;
@@ -256,7 +260,7 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .gps-stop-timer { margin: 12px 0; }
 .gps-stop-timer small { flex-basis: 100%; font-size: .78rem; color: var(--muted-foreground, #64748b); }
 @media (max-width: 560px) {
-  .timer-test-heading, .timer-test-status { align-items: flex-start; flex-direction: column; }
+  .gps-timer-heading, .timer-test-status { align-items: flex-start; flex-direction: column; }
   .timer-test-actions { display: grid; grid-template-columns: 1fr; }
   .timer-test-actions button { width: 100%; }
 }
