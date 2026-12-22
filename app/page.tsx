@@ -23,7 +23,7 @@ type RoutePreview = {
   speedLimitNote?: string;
 };
 
-const DEPOT_ADDRESS = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
+const DEPOT_ADDRESS = "87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France";
 
 function normalizePlace(value: string): string {
   const clean = value.replace(/[().,;]+$/g, "").trim();
