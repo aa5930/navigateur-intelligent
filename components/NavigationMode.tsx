@@ -23,6 +23,8 @@ const LOADING_ZONE_RADIUS_METERS = 100;
 const DEPOT_ZONE_RADIUS_METERS = 500;
 const MAX_GPS_ACCURACY_METERS = 25;
 const TRAFFIC_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const TRAFFIC_REROUTE_JAM_COUNT = 3;
+const TRAFFIC_REROUTE_DELAY_MINUTES = 15;
 const TRAFFIC_VOICE_STORAGE_KEY = "trajet-traffic-voice";
 
 function rankFrenchVoice(voice: SpeechSynthesisVoice) {
@@ -112,6 +114,7 @@ export default function NavigationMode({
   const trafficBaselineRef = useRef(false);
   const trafficHadIncidentsRef = useRef(false);
   const trafficKnownRef = useRef<Map<string, string>>(new Map());
+  const trafficRerouteAdviceActiveRef = useRef(false);
   const trafficPollBusyRef = useRef(false);
   const speedSamples = useRef<number[]>([]);
   const movingFixes = useRef(0);
@@ -190,6 +193,7 @@ export default function NavigationMode({
     incidents: TrafficIncident[],
     repeatAll = false,
     countChange?: { previous: number; current: number },
+    recommendAlternative = false,
   ) => {
     if (!incidents.length) {
       speakTrafficText("Contrôle du trafic terminé. Aucune perturbation n'est détectée sur le parcours restant.");
@@ -222,7 +226,10 @@ export default function NavigationMode({
       : countChange
         ? "Attention. Le nombre de perturbations augmente : " + countChange.current + " maintenant, contre " + countChange.previous + " au contrôle précédent."
         : "Mise à jour du trafic.";
-    speakTrafficText(introduction + " " + incidents.length + " perturbation" + (incidents.length === 1 ? " détectée. " : "s détectées. ") + details.join(" "));
+    const rerouteAdvice = recommendAlternative
+      ? " Il y a beaucoup de bouchons sur votre parcours. Un itinéraire alternatif est à envisager. Demandez à votre passager de le vérifier ou arrêtez-vous en sécurité avant de modifier la navigation."
+      : "";
+    speakTrafficText(introduction + " " + incidents.length + " perturbation" + (incidents.length === 1 ? " détectée. " : "s détectées. ") + details.join(" ") + rerouteAdvice);
   };
 
   const toggleVoiceAnnouncements = () => {
@@ -441,6 +448,18 @@ export default function NavigationMode({
         if (disposed) return;
         const incidents = (Array.isArray(data.incidents) ? data.incidents : []) as TrafficIncident[];
         latestTrafficIncidentsRef.current = incidents;
+        const jamIncidents = incidents.filter((incident) => incident.category === "jam");
+        const longestJamDelay = jamIncidents.reduce((longest, incident) => {
+          const delay = incident.delayMinutes;
+          return typeof delay === "number" && Number.isFinite(delay)
+            ? Math.max(longest, delay)
+            : longest;
+        }, 0);
+        // Seuil d'alerte : au moins 3 bouchons, ou un bouchon avec 15 minutes de retard estimé.
+        const trafficTooHeavy = jamIncidents.length >= TRAFFIC_REROUTE_JAM_COUNT ||
+          longestJamDelay >= TRAFFIC_REROUTE_DELAY_MINUTES;
+        const announceRerouteAdvice = trafficTooHeavy && !trafficRerouteAdviceActiveRef.current;
+        trafficRerouteAdviceActiveRef.current = trafficTooHeavy;
         const firstCheck = !trafficBaselineRef.current;
         const previousIncidentCount = firstCheck ? 0 : trafficKnownRef.current.size;
         const incidentCountIncreased = !firstCheck && incidents.length > previousIncidentCount;
@@ -488,7 +507,10 @@ export default function NavigationMode({
               incidentCountIncreased
                 ? { previous: previousIncidentCount, current: incidents.length }
                 : undefined,
+              announceRerouteAdvice,
             );
+          } else if (announceRerouteAdvice) {
+            speakTrafficText("Il y a beaucoup de bouchons sur votre parcours. Un itinéraire alternatif est à envisager. Demandez à votre passager de le vérifier ou arrêtez-vous en sécurité avant de modifier la navigation.");
           } else if (incidentCountIncreased) {
             speakTrafficText("Le nombre de perturbations augmente : " + incidents.length + " maintenant, contre " + previousIncidentCount + " au dernier contrôle.");
           }
@@ -504,6 +526,15 @@ export default function NavigationMode({
             increase + description + delay + " · " + (first.severity || "niveau non précisé") + extra,
           );
         } else {
+          if (announceRerouteAdvice) {
+            speakTrafficText("Il y a beaucoup de bouchons sur votre parcours. Un itinéraire alternatif est à envisager. Demandez à votre passager de le vérifier ou arrêtez-vous en sécurité avant de modifier la navigation.");
+          } else {
+            speakTrafficText(
+              incidents.length > 0
+                ? "Aucun changement sur les bouchons actuels."
+                : "Aucun changement : aucun bouchon n'est détecté sur le parcours.",
+            );
+          }
           setTrafficMonitorStatus("Surveillance active · " + incidents.length + " perturbation(s) suivie(s) · contrôle actualisé.");
         }
       } catch (error) {
@@ -808,7 +839,7 @@ export default function NavigationMode({
       <small className="navigation-hint">Analyse automatique au démarrage puis toutes les 5 minutes. Les mêmes bouchons ne sont pas répétés : seuls les nouveaux incidents ou les changements importants sont annoncés. La page doit rester ouverte au premier plan.</small>
 
       {!active ? (
-        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
+        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
           <span>Démarrer le suivi GPS</span><span className="button-arrow">⌖</span>
         </button>
       ) : (
