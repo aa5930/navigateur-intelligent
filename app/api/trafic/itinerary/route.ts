@@ -1,3 +1,5 @@
+import { getAuthenticatedRequestUser } from "@/lib/supabase/request-auth";
+
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
@@ -118,6 +120,9 @@ function routeBoundingBoxes(route: Coordinate[]) {
 }
 
 export async function POST(request: Request) {
+  const user = await getAuthenticatedRequestUser(request);
+  if (!user) return Response.json({ error: "Authentification requise pour consulter le trafic du parcours." }, { status: 401 });
+
   const apiKey = process.env.TOMTOM_API_KEY;
   if (!apiKey) return Response.json({ error: "La clé TomTom n'est pas configurée sur le serveur." }, { status: 503 });
 
