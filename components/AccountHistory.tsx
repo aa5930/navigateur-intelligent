@@ -36,6 +36,8 @@ export default function AccountHistory({
   sourceText,
   routeSaveToken,
   onSavedTourIdChange,
+  view,
+  visible,
 }: {
   steps: TourStep[];
   planDay: string;
@@ -43,6 +45,8 @@ export default function AccountHistory({
   sourceText: string;
   routeSaveToken: number;
   onSavedTourIdChange: (id: string | null) => void;
+  view: "connections" | "tours";
+  visible: boolean;
 }) {
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
   const [session, setSession] = useState<Session | null>(null);
@@ -240,7 +244,7 @@ export default function AccountHistory({
       if (authMode === "signup") {
         const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: window.location.origin } });
         if (error) throw error;
-        if (!data.session) { setMessage("Compte créé. Vérifie ta boîte mail pour confirmer ton adresse, puis connecte-toi."); setAuthMode("login"); setPassword(""); setConfirmPassword(""); }
+        if (!data.session) { setMessage("Compte créé. Connecte-toi avec ton adresse e-mail et ton mot de passe."); setAuthMode("login"); setPassword(""); setConfirmPassword(""); }
         else setMessage("Compte créé et connexion effectuée.");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -261,9 +265,9 @@ export default function AccountHistory({
 
   if (!supabase) {
     return (
-      <section className="account-panel" aria-label="Compte et historique">
+      <section className="account-panel" aria-label="Compte et historique" hidden={!visible}>
         <div className="account-heading">
-          <div><span className="account-kicker">COMPTE ET HISTORIQUE</span><h2>Connexion et sauvegarde</h2></div>
+          <div><span className="account-kicker">COMPTE</span><h2>{view === "connections" ? "Connexions" : "Mes tournées"}</h2></div>
         </div>
         <p>La connexion sera disponible après la configuration des variables Supabase sur l’hébergement.</p>
       </section>
@@ -271,13 +275,13 @@ export default function AccountHistory({
   }
 
   return (
-    <section className="account-panel" aria-label="Compte et historique">
+    <section className="account-panel" aria-label="Compte et historique" hidden={!visible}>
       <div className="account-heading">
-        <div><span className="account-kicker">COMPTE ET HISTORIQUE</span><h2>Retrouver mes tournées</h2></div>
+        <div><span className="account-kicker">ESPACE PERSONNEL</span><h2>{view === "connections" ? "Connexions" : "Mes tournées"}</h2></div>
         <span className={session ? "account-status account-connected" : "account-status"}>{session ? "Connecté" : "Non connecté"}</span>
       </div>
 
-      {session ? (
+      {view === "connections" && (session ? (
         <div className="account-user-row">
           <div className="account-user">
             <strong>{session.user.user_metadata?.full_name || "Utilisateur connecté"}</strong>
@@ -296,66 +300,68 @@ export default function AccountHistory({
           <label>Mot de passe<input type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>
           {authMode === "signup" && <label>Confirmer le mot de passe<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required /></label>}
           <button type="submit" className="account-google" disabled={busy}>{busy ? "Patiente…" : authMode === "login" ? "Se connecter" : "Créer mon compte"}</button>
-          {authMode === "signup" && <small>Un e-mail de confirmation pourra être envoyé avant la première connexion, selon les réglages du service.</small>}
+          {authMode === "signup" && <small>L’adresse e-mail sert d’identifiant. Aucun lien de validation n’est demandé.</small>}
         </form>
-      )}
+      ))}
 
       {message && <p className="account-message" role="status">{message}</p>}
 
-      {session && (
-        <div className="history-section">
+      {view === "connections" && session && (
+        <div className="login-history">
           <div className="history-heading">
-            <strong>Mes dernières tournées</strong>
-            <button type="button" className="account-secondary" onClick={loadHistory} disabled={historyLoading}>
-              {historyLoading ? "Actualisation…" : "Actualiser"}
+            <strong>Connexions récentes</strong>
+            <button type="button" className="account-secondary" onClick={() => loadLoginHistory()} disabled={loginHistoryLoading}>
+              {loginHistoryLoading ? "Actualisation…" : "Actualiser"}
             </button>
           </div>
-          <div className="login-history">
-            <div className="history-heading">
-              <strong>Connexions et ouvertures récentes</strong>
-              <button type="button" className="account-secondary" onClick={() => loadLoginHistory()} disabled={loginHistoryLoading}>
-                {loginHistoryLoading ? "Actualisation…" : "Actualiser"}
-              </button>
-            </div>
-            <p className="login-history-note">Historique visible des connexions et ouvertures de Trajet avec ce compte : seules les dates et l’adresse du compte sont affichées, sans suivi caché.</p>
-            {loginHistory.length === 0 ? (
-              <p>Aucune connexion enregistrée pour le moment.</p>
-            ) : (
-              <ul className="login-history-list">
-                {loginHistory.map((event) => (
-                  <li key={event.id}>
-                    <strong>{new Date(event.created_at).toLocaleString("fr-FR")}</strong>
-                    <small>{event.metadata?.email || session.user.email || "Compte connecté"}</small>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {historyLoading && history.length === 0 ? <p>Chargement de l'historique…</p> : null}
-          {!historyLoading && history.length === 0 ? <p>Aucune tournée enregistrée pour le moment. La prochaine tournée calculée sera sauvegardée automatiquement.</p> : null}
-          <div className="history-list">
-            {history.map((tour) => (
-              <details className="history-item" key={tour.id}>
-                <summary>
-                  <span><strong>{tour.title}</strong><small>{new Date(tour.created_at).toLocaleString("fr-FR")}</small></span>
-                  <span className="history-count">{tour.tour_stops?.length ?? 0} étapes</span>
-                </summary>
-                <ol>
-                  {[...(tour.tour_stops ?? [])].sort((a, b) => a.position - b.position).map((stop) => (
-                    <li key={stop.position}>
-                      <span><strong>{stop.kind}</strong> — {stop.place}</span>
-                      {stop.completed_at ? <time>{new Date(stop.completed_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</time> : <small>Non confirmée</small>}
-                    </li>
-                  ))}
-                </ol>
-              </details>
-            ))}
-          </div>
+          <p className="login-history-note">Historique des connexions à ce compte.</p>
+          {loginHistory.length === 0 ? <p>Aucune connexion enregistrée pour le moment.</p> : (
+            <ul className="login-history-list">
+              {loginHistory.map((event) => (
+                <li key={event.id}>
+                  <strong>{new Date(event.created_at).toLocaleString("fr-FR")}</strong>
+                  <small>{event.metadata?.email || session.user.email || "Compte connecté"}</small>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
-      <p className="account-footnote">Chaque compte ne voit que ses propres tournées. L'historique est conservé dans la base et n'est pas effacé à la fermeture de la page.</p>
+      {view === "tours" && (
+        <div className="history-section">
+          {!session ? <p>Connecte-toi pour retrouver les tournées enregistrées avec ton compte.</p> : <>
+            <div className="history-heading">
+              <strong>Mes tournées enregistrées</strong>
+              <button type="button" className="account-secondary" onClick={loadHistory} disabled={historyLoading}>
+                {historyLoading ? "Actualisation…" : "Actualiser"}
+              </button>
+            </div>
+            {historyLoading && history.length === 0 ? <p>Chargement de l'historique…</p> : null}
+            {!historyLoading && history.length === 0 ? <p>Aucune tournée enregistrée pour le moment. La prochaine tournée calculée sera sauvegardée automatiquement.</p> : null}
+            <div className="history-list">
+              {history.map((tour) => (
+                <details className="history-item" key={tour.id}>
+                  <summary>
+                    <span><strong>{tour.title}</strong><small>{new Date(tour.created_at).toLocaleString("fr-FR")}</small></span>
+                    <span className="history-count">{tour.tour_stops?.length ?? 0} étapes</span>
+                  </summary>
+                  <ol>
+                    {[...(tour.tour_stops ?? [])].sort((a, b) => a.position - b.position).map((stop) => (
+                      <li key={stop.position}>
+                        <span><strong>{stop.kind}</strong> — {stop.place}</span>
+                        {stop.completed_at ? <time>{new Date(stop.completed_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</time> : <small>Non confirmée</small>}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              ))}
+            </div>
+          </>}
+        </div>
+      )}
+
+      {view === "tours" && <p className="account-footnote">Chaque compte ne voit que ses propres tournées. L'historique est conservé dans la base.</p>}
     </section>
   );
 }
