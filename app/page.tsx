@@ -303,6 +303,16 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Calcul du trajet impossible.");
       setRoutePreview(data as RoutePreview);
+      try {
+        const preview = data as RoutePreview;
+        const editablePoints = [
+          { name: preview.depot.name, kind: "Dépôt", latitude: preview.depot.coordinate[1], longitude: preview.depot.coordinate[0], radius_m: preview.depot.geofenceRadiusMeters ?? 500 },
+          ...preview.stops.filter((stop) => ["Chargement", "Livraison"].includes(stop.kind)).map((stop) => ({
+            name: stop.place, kind: stop.kind, latitude: stop.coordinate[1], longitude: stop.coordinate[0], radius_m: stop.geofenceRadiusMeters ?? (stop.kind === "Chargement" ? 100 : 50),
+          })),
+        ];
+        window.sessionStorage.setItem("trajet-last-route-points", JSON.stringify(editablePoints));
+      } catch { /* L'aperçu reste utilisable même si le stockage local est indisponible. */ }
       setRouteSaveToken((current) => current + 1);
     } catch (error) {
       setRoutePreview(null);
