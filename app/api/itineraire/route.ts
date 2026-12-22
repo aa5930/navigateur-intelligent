@@ -429,7 +429,12 @@ export async function POST(request: Request) {
       })),
       geometry: route.geometry.coordinates,
       distanceKm: Math.round(route.distance / 100) / 10,
-      durationMinutes: Math.round(route.duration / 60),
+      // Estimation adaptée à un camion : la vitesse de référence ne dépasse jamais 90 km/h.
+      // On conserve la durée OSRM lorsqu'elle est plus longue (routes lentes / traversées urbaines).
+      durationMinutes: Math.round(Math.max(
+        route.duration,
+        route.distance / (90 / 3.6),
+      ) / 60),
       source: "OpenStreetMap / OSRM",
       note: "Aperçu routier indicatif, sans données de trafic en temps réel. Pour certains sites sans adresse précise référencée, le repère correspond à la commune et doit être vérifié avant le départ.",
       speedLimits: speedLimitInfo.items,
