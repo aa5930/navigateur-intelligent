@@ -242,6 +242,17 @@ export async function POST(request: Request) {
       const pointOverride = mapPoints.find((point: any) =>
         point.kind === pointKind && normalizePointName(point.name) === normalizePointName(name)
       );
+      // Un point de dépôt ou de chargement déjà corrigé par l'administrateur
+      // est une source fiable : ne pas relancer Nominatim pour ce lieu.
+      // Les livraisons continuent toutefois à récupérer le polygone réel de la commune.
+      if (pointOverride && !isDelivery) {
+        const coordinate: [number, number] = [Number(pointOverride.longitude), Number(pointOverride.latitude)];
+        coordinates.push(coordinate);
+        geofenceRadii.push(Number(pointOverride.radius_m));
+        geofenceGeometries.push(null);
+        geocodeCache.set(normalized + "|place", coordinate);
+        continue;
+      }
       const cacheKey = normalized + (isDelivery ? "|commune" : "|place");
       const cachedCoordinate = geocodeCache.get(cacheKey);
       if (cachedCoordinate) {
@@ -258,7 +269,9 @@ export async function POST(request: Request) {
         "cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
         "carrière cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
         "carrieres du bassin de la sambre": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
+        "dompierre": "77 Chemin de Dompierre, 59440 Dompierre-sur-Helpe, France",
         "carrière de dompierre": "77 Chemin de Dompierre, 59440 Dompierre-sur-Helpe, France",
+        "carriere de dompierre": "77 Chemin de Dompierre, 59440 Dompierre-sur-Helpe, France",
         "bocahut — haut-lieu (59440)": "Carrières Bocahut, 22 Route de Cartignies, 59440 Haut-Lieu, France",
         "bocahut — glageon (59132)": "Carrière du Caillot, 29 Rue du Calvaire, 59132 Glageon, France",
         "secab — bellignies (59570)": "SECAB, CD 224, 59570 Bellignies, France",
