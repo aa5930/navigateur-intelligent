@@ -40,6 +40,7 @@ export default function RouteMap({
   const [trafficConfigured, setTrafficConfigured] = useState<boolean | null>(null);
   const userMovedMapRef = useRef(false);
   const savedMapViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  const mapInputCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!trafficEnabled) {
@@ -70,10 +71,24 @@ export default function RouteMap({
         zoomControl: false,
       });
       mapRef.current = activeMap;
-      activeMap.on("dragstart zoomstart", (event) => {
-        // Ignorer les changements de vue programmatiques (cadrage initial / bouton).
-        if ((event as unknown as { originalEvent?: Event }).originalEvent) userMovedMapRef.current = true;
-      });
+      const markMapAsManuallyMoved = () => { userMovedMapRef.current = true; };
+      activeMap.on("dragstart", markMapAsManuallyMoved);
+      const mapElement = activeMap.getContainer();
+      const markMapClick = (event: MouseEvent) => {
+        if ((event.target as Element | null)?.closest(".leaflet-control-zoom")) {
+          markMapAsManuallyMoved();
+        }
+      };
+      mapElement.addEventListener("wheel", markMapAsManuallyMoved, { passive: true });
+      mapElement.addEventListener("touchstart", markMapAsManuallyMoved, { passive: true });
+      mapElement.addEventListener("dblclick", markMapAsManuallyMoved);
+      mapElement.addEventListener("click", markMapClick);
+      mapInputCleanupRef.current = () => {
+        mapElement.removeEventListener("wheel", markMapAsManuallyMoved);
+        mapElement.removeEventListener("touchstart", markMapAsManuallyMoved);
+        mapElement.removeEventListener("dblclick", markMapAsManuallyMoved);
+        mapElement.removeEventListener("click", markMapClick);
+      };
       const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
@@ -187,6 +202,8 @@ export default function RouteMap({
     draw();
     return () => {
       cancelled = true;
+      mapInputCleanupRef.current?.();
+      mapInputCleanupRef.current = null;
       if (mapRef.current && userMovedMapRef.current) {
         const center = mapRef.current.getCenter();
         savedMapViewRef.current = { center: [center.lat, center.lng], zoom: mapRef.current.getZoom() };
