@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -48,6 +49,10 @@ export default function AccountHistory({
   const [history, setHistory] = useState<HistoryTour[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [loginHistory, setLoginHistory] = useState<LoginEvent[]>([]);
   const [loginHistoryLoading, setLoginHistoryLoading] = useState(false);
@@ -225,21 +230,25 @@ export default function AccountHistory({
     })();
   }, [supabase, session, routeSaveToken, steps, planDay, departureTime, sourceText]);
 
-  async function signInWithGoogle() {
+  async function submitEmailAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!supabase) return;
-    setBusy(true);
-    setMessage("");
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: window.location.origin,
-        queryParams: { prompt: "select_account" },
-      },
-    });
-    if (error) {
-      setMessage("Connexion Google indisponible : " + error.message);
-      setBusy(false);
-    }
+    if (authMode === "signup" && password !== confirmPassword) { setMessage("Les deux mots de passe ne correspondent pas."); return; }
+    if (password.length < 8) { setMessage("Choisis un mot de passe d'au moins 8 caractères."); return; }
+    setBusy(true); setMessage("");
+    try {
+      if (authMode === "signup") {
+        const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: window.location.origin } });
+        if (error) throw error;
+        if (!data.session) { setMessage("Compte créé. Vérifie ta boîte mail pour confirmer ton adresse, puis connecte-toi."); setAuthMode("login"); setPassword(""); setConfirmPassword(""); }
+        else setMessage("Compte créé et connexion effectuée.");
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) throw error;
+        setMessage("Connexion effectuée."); setPassword("");
+      }
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Connexion impossible."); }
+    finally { setBusy(false); }
   }
 
   async function signOut() {
@@ -277,12 +286,18 @@ export default function AccountHistory({
           <button type="button" className="account-secondary" onClick={signOut} disabled={busy}>Se déconnecter</button>
         </div>
       ) : (
-        <div className="account-login-row">
-          <p>Connecte-toi avec Google pour conserver tes trajets et les retrouver plus tard.</p>
-          <button type="button" className="account-google" onClick={signInWithGoogle} disabled={busy}>
-            {busy ? "Connexion…" : "Continuer avec Google"}
-          </button>
-        </div>
+        <form className="account-auth-form" onSubmit={submitEmailAuth}>
+          <p>Utilise ton adresse e-mail comme identifiant et choisis ton propre mot de passe.</p>
+          <div className="account-auth-tabs">
+            <button type="button" className={authMode === "login" ? "active" : ""} onClick={() => { setAuthMode("login"); setMessage(""); }}>Se connecter</button>
+            <button type="button" className={authMode === "signup" ? "active" : ""} onClick={() => { setAuthMode("signup"); setMessage(""); }}>Créer un compte</button>
+          </div>
+          <label>Adresse e-mail<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nom@exemple.fr" required /></label>
+          <label>Mot de passe<input type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>
+          {authMode === "signup" && <label>Confirmer le mot de passe<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required /></label>}
+          <button type="submit" className="account-google" disabled={busy}>{busy ? "Patiente…" : authMode === "login" ? "Se connecter" : "Créer mon compte"}</button>
+          {authMode === "signup" && <small>Un e-mail de confirmation pourra être envoyé avant la première connexion, selon les réglages du service.</small>}
+        </form>
       )}
 
       {message && <p className="account-message" role="status">{message}</p>}
