@@ -128,8 +128,14 @@ export async function POST(request: Request) {
 
   const body = await request.json().catch(() => ({}));
   const rawGeometry = body?.geometry;
-  if (!Array.isArray(rawGeometry) || rawGeometry.length < 2 || rawGeometry.length > 20000) {
-    return Response.json({ error: "Le tracé du parcours est absent ou invalide." }, { status: 400 });
+  if (!Array.isArray(rawGeometry)) {
+    return Response.json({ error: "Le serveur n’a reçu aucun tracé de parcours (géométrie absente ou format incorrect)." }, { status: 400 });
+  }
+  if (rawGeometry.length < 2) {
+    return Response.json({ error: "Le tracé reçu ne contient pas assez de coordonnées (" + rawGeometry.length + " point(s))." }, { status: 400 });
+  }
+  if (rawGeometry.length > 20000) {
+    return Response.json({ error: "Le tracé reçu contient " + rawGeometry.length + " points ; la limite actuelle est de 20 000. Le parcours doit être simplifié avant l’analyse du trafic." }, { status: 400 });
   }
   const route = rawGeometry.map((point: unknown) => Array.isArray(point) ? [Number(point[0]), Number(point[1])] as Coordinate : [NaN, NaN] as Coordinate);
   if (route.some(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)) {
