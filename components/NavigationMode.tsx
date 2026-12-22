@@ -8,6 +8,7 @@ type Position = { latitude: number; longitude: number };
 type GeofenceGeoJSON = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
 
 const DELIVERY_ZONE_RADIUS_METERS = 50;
+const LOADING_ZONE_RADIUS_METERS = 100;
 const DEPOT_ZONE_RADIUS_METERS = 500;
 const MAX_GPS_ACCURACY_METERS = 25;
 
@@ -217,16 +218,16 @@ export default function NavigationMode({
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
     (isDepotStep ? movementStatus === "À l’arrêt" && insideDeliveryZone : true);
-  const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : (currentDeliveryMarker?.geofenceRadiusMeters ?? DELIVERY_ZONE_RADIUS_METERS);
+  const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : currentStep?.kind === "Chargement" ? LOADING_ZONE_RADIUS_METERS : (currentDeliveryMarker?.geofenceRadiusMeters ?? DELIVERY_ZONE_RADIUS_METERS);
   const deliveryZone = currentDeliveryMarker
-    ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius, geoJSON: isDepotStep ? undefined : currentDeliveryMarker.geofenceGeoJSON }
+    ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius, geoJSON: isDepotStep || currentStep?.kind === "Chargement" ? undefined : currentDeliveryMarker.geofenceGeoJSON }
     : null;
   useEffect(() => {
     if (!position || !currentDeliveryMarker || gpsAccuracy === null || gpsAccuracy > MAX_GPS_ACCURACY_METERS) {
       setInsideDeliveryZone(false);
       return;
     }
-    if (!isDepotStep && currentDeliveryMarker.geofenceGeoJSON) {
+    if (!isDepotStep && currentStep?.kind !== "Chargement" && currentDeliveryMarker.geofenceGeoJSON) {
       setInsideDeliveryZone(pointInGeofence(
         position.longitude,
         position.latitude,
@@ -241,8 +242,8 @@ export default function NavigationMode({
     setInsideDeliveryZone(distance <= currentZoneRadius);
   }, [position, currentDeliveryMarker, currentStep?.kind, isDepotStep, gpsAccuracy, currentZoneRadius]);
 
-  // Chronomètre passif : il démarre après confirmation GPS d’un arrêt dans un rayon
-  // de 50 m du chargement ou de la livraison. À la fin, l'étape avance automatiquement.
+  // Chronomètre passif : chargement dans un rayon GPS de 100 m autour de l’adresse précise,
+  // livraison dans son contour cartographique. À la fin, l'étape avance automatiquement.
   // Tout mouvement, perte de précision ou sortie de zone remet le compteur à zéro.
   useEffect(() => {
     const timedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
