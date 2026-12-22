@@ -403,9 +403,7 @@ export default function Home() {
         setTrafficIncidentMessage(incidents.length
           ? incidents.length + " perturbation(s) confirmée(s) sur les routes de ton parcours."
           : "Aucun incident TomTom détecté sur les routes de ton parcours au moment de l’analyse.");
-        const supabase = getSupabaseBrowserClient();
-        const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
-        if (session) {
+        if (session?.user) {
           const first = incidents.find((incident) =>
             incident.severity === "major" || incident.severity === "moderate" ||
             (incident.delayMinutes !== null && incident.delayMinutes >= 10)
