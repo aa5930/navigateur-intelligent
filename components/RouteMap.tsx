@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 
 type Position = { latitude: number; longitude: number };
@@ -10,6 +10,7 @@ type Props = {
   currentPosition?: Position | null;
   deliveryZone?: { center: [number, number]; radiusMeters: number } | null;
   followCurrentPosition?: boolean;
+  trafficEnabled?: boolean;
 };
 
 function escapePopup(value: string) {
@@ -28,18 +29,31 @@ export default function RouteMap({
   currentPosition,
   deliveryZone,
   followCurrentPosition = false,
+  trafficEnabled = false,
 }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
   const currentMarkerRef = useRef<import("leaflet").CircleMarker | null>(null);
   const zoneRef = useRef<import("leaflet").Circle | null>(null);
+  const trafficLayerRef = useRef<import("leaflet").TileLayer | null>(null);
+  const [trafficConfigured, setTrafficConfigured] = useState<boolean | null>(null);
 
-  const trafficCenter = currentPosition
-    ? `${currentPosition.latitude},${currentPosition.longitude}`
-    : geometry.length
-      ? `${geometry[Math.floor(geometry.length / 2)][1]},${geometry[Math.floor(geometry.length / 2)][0]}`
-      : "50.2,3.8";
-  const trafficMapUrl = `https://www.google.com/maps/@?api=1&map_action=map&center=${encodeURIComponent(trafficCenter)}&zoom=12&layer=traffic`;
+  useEffect(() => {
+    if (!trafficEnabled) {
+      setTrafficConfigured(false);
+      return;
+    }
+    let cancelled = false;
+    fetch("/api/trafic/status", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        if (!cancelled) setTrafficConfigured(Boolean(data?.configured));
+      })
+      .catch(() => {
+        if (!cancelled) setTrafficConfigured(false);
+      });
+    return () => { cancelled = true; };
+  }, [trafficEnabled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,6 +72,17 @@ export default function RouteMap({
         maxZoom: 19,
       }).addTo(activeMap);
       L.control.zoom({ position: "topright" }).addTo(activeMap);
+
+      if (trafficEnabled) {
+        trafficLayerRef.current = L.tileLayer("/api/trafic/tile/{z}/{x}/{y}", {
+          opacity: 0.82,
+          maxZoom: 19,
+          attribution: "Trafic temps réel © TomTom",
+          crossOrigin: true,
+        }).addTo(activeMap);
+        const refreshTraffic = window.setInterval(() => trafficLayerRef.current?.redraw(), 120000);
+        (activeMap as import("leaflet").Map & { __trafficRefresh?: number }).__trafficRefresh = refreshTraffic;
+      }
 
       const routePoints = geometry.map(([lon, lat]) => [lat, lon] as [number, number]);
       if (routePoints.length >= 2) {
@@ -106,12 +131,15 @@ export default function RouteMap({
     draw();
     return () => {
       cancelled = true;
+      const trafficRefresh = (mapRef.current as (import("leaflet").Map & { __trafficRefresh?: number }) | null)?.__trafficRefresh;
+      if (trafficRefresh) window.clearInterval(trafficRefresh);
+      trafficLayerRef.current = null;
       mapRef.current?.remove();
       mapRef.current = null;
       currentMarkerRef.current = null;
       zoneRef.current = null;
     };
-  }, [geometry, markers]);
+  }, [geometry, markers, trafficEnabled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -172,18 +200,25 @@ export default function RouteMap({
   return (
     <div className="route-map-wrap">
       <div ref={element} className="route-map" aria-label="Carte de l'itinéraire" />
-      <div className="map-overlay">
-        <a
-          className="map-traffic-chip map-traffic-link"
-          href={trafficMapUrl}
-          target="_blank"
-          rel="noreferrer"
-          aria-label="Ouvrir Google Maps avec la circulation en direct"
-        >
-          <span aria-hidden="true">🚦</span>
-          <span><strong>Trafic en direct</strong><small>Voir les bouchons sur Google Maps</small></span>
-        </a>
-      </div>
+      {trafficEnabled && (
+        <div className="map-overlay">
+          <div className="map-traffic-chip">
+            <span aria-hidden="true">🚦</span>
+            <span>
+              <strong>Trafic en direct</strong>
+              <small>{trafficConfigured === false ? "Clé TomTom à configurer sur Render" : "TomTom · actualisation automatique"}</small>
+            </span>
+          </div>
+          {trafficConfigured && (
+            <div className="traffic-legend" aria-label="Légende du trafic">
+              <span><i className="traffic-green" /> Fluide</span>
+              <span><i className="traffic-yellow" /> Ralenti</span>
+              <span><i className="traffic-orange" /> Dense</span>
+              <span><i className="traffic-red" /> Bouchon</span>
+            </div>
+          )}
+        </div>
+      )}
       <button
         type="button"
         className="map-recenter"
