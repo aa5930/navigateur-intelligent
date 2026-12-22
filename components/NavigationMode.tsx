@@ -380,8 +380,8 @@ export default function NavigationMode({
       {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} followCurrentPosition trafficEnabled /></div>}
 
       {currentStep && (
-        <div className="timer-test-panel gps-timer-panel">
-          <div className="timer-test-heading">
+        <div className="gps-timer-panel">
+          <div className="gps-timer-heading">
             <strong>Chronomètre indicatif — étape actuelle</strong>
           </div>
           <div className="timer-countdown" aria-live="polite">
