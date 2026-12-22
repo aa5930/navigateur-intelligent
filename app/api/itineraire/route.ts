@@ -16,7 +16,7 @@ async function searchNominatim(query: string) {
   const cached = geocodeCacheGlobal.get(query.toLowerCase());
   if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(query.toLowerCase()) ?? 50 };
 
-  const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string } | null> => {
+  const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string; geofenceRadiusMeters?: number } | null> => {
     const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
     if (wait) await waitMs(wait);
     let response: Response | null = null;
