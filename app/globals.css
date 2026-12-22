@@ -375,3 +375,27 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
   .point-editor-shortcut{font-size:9px;padding:6px 7px}
   .home-top-actions .top-pill{font-size:8px;padding:6px 7px}
 }
+
+
+/* Centre de maintenance externe — panneau indépendant dans le mode administrateur */
+.maintenance-agent-panel{margin:0 0 18px;padding:22px;border:1px solid rgba(168,240,120,.25);border-radius:18px;background:linear-gradient(135deg,#14283a 0%,#101d2d 72%);box-shadow:0 14px 36px rgba(0,0,0,.16)}
+.maintenance-agent-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.maintenance-agent-avatar{width:48px;height:48px;display:grid;place-items:center;flex:none;border-radius:15px;background:rgba(168,240,120,.12);border:1px solid rgba(168,240,120,.28);color:#b8f58f;font-size:26px}
+.maintenance-agent-heading{flex:1;min-width:190px}
+.maintenance-agent-eyebrow{color:#a8f078;font-size:10px;font-weight:800;letter-spacing:1.8px}
+.maintenance-agent-heading h2{margin:4px 0 3px;color:#f5f8fc;font-size:20px}
+.maintenance-agent-heading p{margin:0;color:#aebed0;font-size:13px;line-height:1.5}
+.maintenance-agent-status{display:inline-flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid rgba(168,240,120,.24);border-radius:999px;background:rgba(168,240,120,.08);color:#c6f5a8;font-size:11px;font-weight:700}
+.maintenance-agent-status i{width:7px;height:7px;border-radius:50%;background:#a8f078;box-shadow:0 0 10px rgba(168,240,120,.6)}
+.maintenance-agent-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:20px 0 14px}
+.maintenance-agent-stat{display:grid;gap:5px;padding:13px;border:1px solid rgba(255,255,255,.08);border-radius:12px;background:rgba(5,14,25,.28)}
+.maintenance-agent-stat strong{color:#f4f7fb;font-size:16px}
+.maintenance-agent-stat span,.maintenance-agent-checks span{color:#aebed0;font-size:12px;line-height:1.5}
+.maintenance-agent-checks{display:grid;gap:6px;padding:13px 0;border-top:1px solid rgba(255,255,255,.08)}
+.maintenance-agent-checks strong{color:#eaf1f8;font-size:13px}
+.maintenance-agent-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid rgba(255,255,255,.08)}
+.maintenance-agent-footer span,.maintenance-agent-note{color:#9eafc3;font-size:11px;line-height:1.5}
+.maintenance-agent-footer a{color:#b8f58f;font-size:12px;font-weight:700;text-decoration:none}
+.maintenance-agent-footer a:hover{text-decoration:underline}
+.maintenance-agent-note{margin:12px 0 0}
+@media(max-width:600px){.maintenance-agent-panel{padding:16px}.maintenance-agent-grid{grid-template-columns:1fr}.maintenance-agent-status{margin-top:4px}}
