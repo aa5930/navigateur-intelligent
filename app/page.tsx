@@ -177,6 +177,8 @@ function parsePlan(text: string): { destinations: string[]; plan: ParsedPlan } {
 }
 
 export default function Home() {
+  const [activeMenu, setActiveMenu] = useState<"dashboard" | "connections" | "tours" | "settings">("dashboard");
+  const [menuOpen, setMenuOpen] = useState(false);
   const [stops, setStops] = useState<Stop[]>([]);
   const [rawText, setRawText] = useState("");
   const [manualText, setManualText] = useState("");
@@ -420,7 +422,19 @@ export default function Home() {
     <main className="shell">
       <header className="topbar">
         <a className="brand" href="#" aria-label="Trajet accueil"><span className="brand-mark">T</span><span>trajet<span className="brand-dot">.</span></span></a>
-        <div className="home-top-actions"><a className="point-editor-shortcut" href="/edition">Modifier les points GPS ↗</a><span className="top-pill"><span className="pulse" /> BÊTA</span></div>
+        <div className="home-top-actions">
+          <div className="app-menu">
+            <button type="button" className="app-menu-trigger" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>Menu <span aria-hidden="true">⌄</span></button>
+            {menuOpen && <nav className="app-menu-dropdown" aria-label="Menu principal">
+              <button type="button" onClick={() => { setActiveMenu("dashboard"); setMenuOpen(false); }}>Tableau de bord</button>
+              <button type="button" onClick={() => { setActiveMenu("connections"); setMenuOpen(false); }}>Connexions</button>
+              <button type="button" onClick={() => { setActiveMenu("tours"); setMenuOpen(false); }}>Mes tournées</button>
+              <button type="button" onClick={() => { setActiveMenu("settings"); setMenuOpen(false); }}>Paramètres</button>
+            </nav>}
+          </div>
+          <a className="point-editor-shortcut" href="/edition">Modifier les points GPS ↗</a>
+          <span className="top-pill"><span className="pulse" /> BÊTA</span>
+        </div>
       </header>
 
       <AccountHistory
@@ -430,9 +444,15 @@ export default function Home() {
         sourceText={rawText}
         routeSaveToken={routeSaveToken}
         onSavedTourIdChange={setSavedTourId}
+        view={activeMenu === "tours" ? "tours" : "connections"}
+        visible={activeMenu === "connections" || activeMenu === "tours"}
       />
-      <PushNotifications />
+      <section className="panel settings-panel" hidden={activeMenu !== "settings"}>
+        <div className="section-heading"><div><h2>Paramètres</h2></div><span className="section-note">Préférences de l’application</span></div>
+        <PushNotifications />
+      </section>
 
+      <div hidden={activeMenu !== "dashboard"}>
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> VOTRE ROUTE, PLUS SIMPLE</div>
         <h1>Une photo ou un texte.<br /><span>Un itinéraire.</span></h1>
@@ -555,6 +575,7 @@ export default function Home() {
         </div>
       </section>
 
+      </div>
       <footer><span>trajet<span className="brand-dot">.</span></span><span>Conçu pour préparer la route sereinement.</span></footer>
       <p className="safety-note">Prépare ton trajet avant de partir. Ne manipule pas ton téléphone en conduisant ; utilise les instructions vocales de ton application de navigation.</p>
     </main>
