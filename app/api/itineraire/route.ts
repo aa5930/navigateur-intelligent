@@ -194,12 +194,12 @@ export async function POST(request: Request) {
       }
       const placeAliases: Record<string, string> = {
         "saint-amand": "Saint-Amand-les-Eaux, Nord, France",
-        "carrière de limont-fontaine": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Saint-Rémy-du-Nord, France",
-        "carriere de limont-fontaine": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Saint-Rémy-du-Nord, France",
-        "acbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Saint-Rémy-du-Nord, France",
-        "cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Saint-Rémy-du-Nord, France",
-        "carrière cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Saint-Rémy-du-Nord, France",
-        "carrieres du bassin de la sambre": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Saint-Rémy-du-Nord, France",
+        "carrière de limont-fontaine": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
+        "carriere de limont-fontaine": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
+        "acbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
+        "cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
+        "carrière cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
+        "carrieres du bassin de la sambre": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
         "carrière de dompierre": "Société des Carrières de Dompierre, La Custodelle, 59440 Dompierre-sur-Helpe, France",
         "bocahut — haut-lieu (59440)": "Carrières Bocahut, 22 Route de Cartignies, 59440 Haut-Lieu, France",
         "bocahut — glageon (59132)": "Carrière du Caillot, 29 Rue du Calvaire, 59132 Glageon, France",
@@ -269,7 +269,12 @@ export async function POST(request: Request) {
             "Rue de Vieux Mesnil, 59330 Boussières-sur-Sambre, France",
           ]
         : normalized === "carrière de limont-fontaine" || normalized === "carriere de limont-fontaine" || normalized === "acbs" || normalized === "cbs"
-          ? ["Carrières du Bassin de la Sambre, Route de Saint-Rémy-du-Nord, 59330 Limont-Fontaine, France"]
+          ? [
+              "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
+              "Chemin des Paquiers, 59330 Limont-Fontaine, France",
+              "Route de St Remy du Nord, 59330 Limont-Fontaine, France",
+              "Carrières du Bassin de la Sambre, Route de St Remy du Nord, 59330 Limont-Fontaine, France",
+            ]
           : [];
       const candidates = [query, ...fallbackQueries].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
       let found: { lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null = null;
