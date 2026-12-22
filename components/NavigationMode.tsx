@@ -449,13 +449,15 @@ export default function NavigationMode({
         const incidents = (Array.isArray(data.incidents) ? data.incidents : []) as TrafficIncident[];
         latestTrafficIncidentsRef.current = incidents;
         const jamIncidents = incidents.filter((incident) => incident.category === "jam");
-        const estimatedTotalJamDelay = jamIncidents.reduce((total, incident) => {
+        const longestJamDelay = jamIncidents.reduce((longest, incident) => {
           const delay = incident.delayMinutes;
-          return total + (typeof delay === "number" && Number.isFinite(delay) ? Math.max(0, delay) : 0);
+          return typeof delay === "number" && Number.isFinite(delay)
+            ? Math.max(longest, delay)
+            : longest;
         }, 0);
-        // Seuil d'alerte : au moins 3 bouchons, ou 15 minutes de retard cumulé estimé.
+        // Seuil d'alerte : au moins 3 bouchons, ou un bouchon avec 15 minutes de retard estimé.
         const trafficTooHeavy = jamIncidents.length >= TRAFFIC_REROUTE_JAM_COUNT ||
-          estimatedTotalJamDelay >= TRAFFIC_REROUTE_DELAY_MINUTES;
+          longestJamDelay >= TRAFFIC_REROUTE_DELAY_MINUTES;
         const announceRerouteAdvice = trafficTooHeavy && !trafficRerouteAdviceActiveRef.current;
         trafficRerouteAdviceActiveRef.current = trafficTooHeavy;
         const firstCheck = !trafficBaselineRef.current;
