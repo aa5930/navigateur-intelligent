@@ -38,6 +38,8 @@ export default function RouteMap({
   const trafficLayerRef = useRef<import("leaflet").TileLayer | null>(null);
   const baseLayerControlRef = useRef<import("leaflet").Control | null>(null);
   const [trafficConfigured, setTrafficConfigured] = useState<boolean | null>(null);
+  const userMovedMapRef = useRef(false);
+  const savedMapViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
 
   useEffect(() => {
     if (!trafficEnabled) {
@@ -68,6 +70,9 @@ export default function RouteMap({
         zoomControl: false,
       });
       mapRef.current = activeMap;
+      activeMap.on("dragstart zoomstart", () => {
+        userMovedMapRef.current = true;
+      });
       const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
@@ -162,19 +167,29 @@ export default function RouteMap({
         ).addTo(activeMap);
       }
 
-      const boundsPoints = routePoints.length
-        ? routePoints
-        : markers.map(({ coordinate }) => [coordinate[1], coordinate[0]] as [number, number]);
-      if (boundsPoints.length) {
-        activeMap.fitBounds(L.latLngBounds(boundsPoints), { padding: [28, 28], maxZoom: 14 });
+      // Au premier affichage, cadrer l'itinéraire. Après une manipulation manuelle,
+      // conserver strictement le centre et le zoom lors des mises à jour des données.
+      if (userMovedMapRef.current && savedMapViewRef.current) {
+        activeMap.setView(savedMapViewRef.current.center, savedMapViewRef.current.zoom, { animate: false });
       } else {
-        activeMap.setView([50.2, 3.8], 8);
+        const boundsPoints = routePoints.length
+          ? routePoints
+          : markers.map(({ coordinate }) => [coordinate[1], coordinate[0]] as [number, number]);
+        if (boundsPoints.length) {
+          activeMap.fitBounds(L.latLngBounds(boundsPoints), { padding: [28, 28], maxZoom: 14 });
+        } else {
+          activeMap.setView([50.2, 3.8], 8);
+        }
       }
     }
 
     draw();
     return () => {
       cancelled = true;
+      if (mapRef.current && userMovedMapRef.current) {
+        const center = mapRef.current.getCenter();
+        savedMapViewRef.current = { center: [center.lat, center.lng], zoom: mapRef.current.getZoom() };
+      }
       const trafficRefresh = (mapRef.current as (import("leaflet").Map & { __trafficRefresh?: number }) | null)?.__trafficRefresh;
       if (trafficRefresh) window.clearInterval(trafficRefresh);
       trafficLayerRef.current = null;
@@ -272,7 +287,9 @@ export default function RouteMap({
         onClick={() => {
           if (!currentPosition || !mapRef.current) return;
           const point: [number, number] = [currentPosition.latitude, currentPosition.longitude];
+          userMovedMapRef.current = true;
           mapRef.current.setView(point, Math.max(mapRef.current.getZoom(), 14), { animate: true });
+          savedMapViewRef.current = { center: point, zoom: Math.max(mapRef.current.getZoom(), 14) };
         }}
       >
         Centrer sur le camion
