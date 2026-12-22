@@ -15,6 +15,7 @@ type TrafficIncident = {
   to?: string;
   delayMinutes?: number | null;
   description?: string;
+  coordinates?: [number, number][];
 };
 type GeofenceGeoJSON = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
 
@@ -23,6 +24,8 @@ const LOADING_ZONE_RADIUS_METERS = 100;
 const DEPOT_ZONE_RADIUS_METERS = 500;
 const MAX_GPS_ACCURACY_METERS = 25;
 const TRAFFIC_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const TRAFFIC_PASSED_CLEARANCE_METERS = 60;
+const TRAFFIC_PROGRESS_BACKTRACK_METERS = 100;
 const TRAFFIC_REROUTE_JAM_COUNT = 3;
 const TRAFFIC_REROUTE_DELAY_MINUTES = 15;
 
@@ -76,6 +79,98 @@ function distanceMeters(a: Position, b: Position) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
+type RouteCoordinate = [number, number];
+type RouteProjection = { distanceMeters: number; alongMeters: number };
+
+function buildRouteCumulativeMeters(route: RouteCoordinate[]) {
+  const cumulative = [0];
+  for (let index = 1; index < route.length; index++) {
+    const previous: Position = { latitude: route[index - 1][1], longitude: route[index - 1][0] };
+    const current: Position = { latitude: route[index][1], longitude: route[index][0] };
+    cumulative.push(cumulative[index - 1] + distanceMeters(previous, current));
+  }
+  return cumulative;
+}
+
+function projectPointToRoute(
+  point: RouteCoordinate,
+  route: RouteCoordinate[],
+  cumulativeMeters: number[],
+  minimumAlongMeters = 0,
+): RouteProjection | null {
+  let nearest: RouteProjection | null = null;
+  for (let index = 0; index < route.length - 1; index++) {
+    const segmentStartMeters = cumulativeMeters[index] ?? 0;
+    const segmentEndMeters = cumulativeMeters[index + 1] ?? segmentStartMeters;
+    if (segmentEndMeters < minimumAlongMeters) continue;
+
+    const a = route[index];
+    const b = route[index + 1];
+    const latitude = (point[1] + a[1] + b[1]) / 3;
+    const scaleX = 111320 * Math.cos(latitude * Math.PI / 180);
+    const scaleY = 110540;
+    const px = point[0] * scaleX;
+    const py = point[1] * scaleY;
+    const ax = a[0] * scaleX;
+    const ay = a[1] * scaleY;
+    const bx = b[0] * scaleX;
+    const by = b[1] * scaleY;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lengthSquared = dx * dx + dy * dy;
+    const t = lengthSquared
+      ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSquared))
+      : 0;
+    const alongMeters = segmentStartMeters + (segmentEndMeters - segmentStartMeters) * t;
+    if (alongMeters < minimumAlongMeters) continue;
+
+    const distance = Math.hypot(px - ax - t * dx, py - ay - t * dy);
+    if (!nearest || distance < nearest.distanceMeters) {
+      nearest = { distanceMeters: distance, alongMeters };
+    }
+  }
+  return nearest;
+}
+
+function getIncidentRouteRange(
+  coordinates: [number, number][],
+  route: RouteCoordinate[],
+  cumulativeMeters: number[],
+  minimumAlongMeters: number,
+) {
+  if (!coordinates.length) return null;
+  const sampleCount = Math.min(coordinates.length, 32);
+  const projectedAlong: number[] = [];
+  for (let sample = 0; sample < sampleCount; sample++) {
+    const coordinateIndex = sampleCount === 1
+      ? 0
+      : Math.round(sample * (coordinates.length - 1) / (sampleCount - 1));
+    const projection = projectPointToRoute(
+      coordinates[coordinateIndex],
+      route,
+      cumulativeMeters,
+      minimumAlongMeters,
+    );
+    if (projection && projection.distanceMeters <= 40) {
+      projectedAlong.push(projection.alongMeters);
+    }
+  }
+  if (!projectedAlong.length) return null;
+  return {
+    startMeters: Math.min(...projectedAlong),
+    endMeters: Math.max(...projectedAlong),
+  };
+}
+
+function getTrafficIncidentKey(incident: TrafficIncident) {
+  return String(incident.id || [
+    incident.category || "unknown",
+    incident.road || "",
+    incident.from || "",
+    incident.to || "",
+  ].join("|"));
+}
+
 export default function NavigationMode({
   steps,
   onPositionChange,
@@ -114,6 +209,8 @@ export default function NavigationMode({
   const trafficKnownRef = useRef<Map<string, string>>(new Map());
   const trafficRerouteAdviceActiveRef = useRef(false);
   const trafficPollBusyRef = useRef(false);
+  const trafficProgressMetersRef = useRef<number | null>(null);
+  const trafficKnownRouteEndsRef = useRef<Map<string, number>>(new Map());
   const speedSamples = useRef<number[]>([]);
   const movingFixes = useRef(0);
   const stoppedFixes = useRef(0);
@@ -367,7 +464,8 @@ export default function NavigationMode({
 
 
   // Surveillance automatique TomTom pendant toute la session GPS active.
-  // Le tracé envoyé au serveur commence au point le plus proche de la position actuelle.
+  // Le serveur analyse le tracé complet ; le navigateur ne conserve que les incidents
+  // situés après la progression GPS actuelle, afin d'ignorer ceux déjà dépassés.
   useEffect(() => {
     if (!active || routeGeometry.length < 2) {
       setTrafficMonitorStatus(active ? "Tracé indisponible : surveillance trafic non démarrée" : "Surveillance du trafic inactive");
@@ -377,6 +475,9 @@ export default function NavigationMode({
     }
     let disposed = false;
     let scheduledCheckTimeout: number | undefined;
+    const routeCumulativeMeters = buildRouteCumulativeMeters(routeGeometry);
+    trafficProgressMetersRef.current = null;
+    trafficKnownRouteEndsRef.current.clear();
 
     const sendTrafficPush = async (title: string, message: string) => {
       const supabase = getSupabaseBrowserClient();
@@ -413,25 +514,24 @@ export default function NavigationMode({
       setTrafficAnalysisInProgress(true);
       setTrafficMonitorStatus("Surveillance active · analyse du trafic sur le parcours restant…");
       try {
-        let nearestIndex = 0;
-        let nearestDistance = Infinity;
-        for (let i = 0; i < routeGeometry.length; i++) {
-          const point: Position = { latitude: routeGeometry[i][1], longitude: routeGeometry[i][0] };
-          const distance = distanceMeters(currentPosition, point);
-          if (distance < nearestDistance) {
-            nearestDistance = distance;
-            nearestIndex = i;
-          }
-        }
-        if (nearestDistance > 3000) {
+        const previousProgressMeters = trafficProgressMetersRef.current;
+        const minimumProgressMeters = previousProgressMeters === null
+          ? 0
+          : Math.max(0, previousProgressMeters - TRAFFIC_PROGRESS_BACKTRACK_METERS);
+        const currentProjection = projectPointToRoute(
+          [currentPosition.longitude, currentPosition.latitude],
+          routeGeometry,
+          routeCumulativeMeters,
+          minimumProgressMeters,
+        );
+        if (!currentProjection || currentProjection.distanceMeters > 3000) {
           setTrafficMonitorStatus("Surveillance en pause · position GPS trop éloignée du tracé prévu.");
           return;
         }
-        const remainingGeometry = routeGeometry.slice(nearestIndex);
-        if (remainingGeometry.length < 2) {
-          setTrafficMonitorStatus("Fin du tracé restant · surveillance des incidents terminée.");
-          return;
-        }
+        const currentProgressMeters = previousProgressMeters === null
+          ? currentProjection.alongMeters
+          : Math.max(previousProgressMeters, currentProjection.alongMeters);
+        trafficProgressMetersRef.current = currentProgressMeters;
         const supabase = getSupabaseBrowserClient();
         const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
         if (!session?.user) throw new Error("Session expirée : reconnecte-toi pour poursuivre la surveillance du trafic.");
@@ -439,12 +539,39 @@ export default function NavigationMode({
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
           cache: "no-store",
-          body: JSON.stringify({ geometry: remainingGeometry }),
+          body: JSON.stringify({ geometry: routeGeometry }),
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Analyse TomTom indisponible.");
         if (disposed) return;
-        const incidents = (Array.isArray(data.incidents) ? data.incidents : []) as TrafficIncident[];
+        const allIncidents = (Array.isArray(data.incidents) ? data.incidents : []) as TrafficIncident[];
+        const nextIncidentRouteEnds = new Map<string, number>();
+        const previousIncidentRouteEnds = new Map(trafficKnownRouteEndsRef.current);
+        const incidents = allIncidents.filter((incident) => {
+          const incidentKey = getTrafficIncidentKey(incident);
+          if (!Array.isArray(incident.coordinates) || incident.coordinates.length === 0) {
+            // Si TomTom ne fournit pas de géométrie, on conserve l'incident par prudence.
+            nextIncidentRouteEnds.set(incidentKey, Number.POSITIVE_INFINITY);
+            return true;
+          }
+          const routeRange = getIncidentRouteRange(
+            incident.coordinates,
+            routeGeometry,
+            routeCumulativeMeters,
+            Math.max(0, currentProgressMeters - TRAFFIC_PASSED_CLEARANCE_METERS),
+          );
+          // Aucun point de l'incident n'est situé sur la portion encore à parcourir :
+          // il est derrière le véhicule, ou ne correspond plus à la route restante.
+          if (!routeRange) return false;
+          nextIncidentRouteEnds.set(incidentKey, routeRange.endMeters);
+          return routeRange.endMeters >= currentProgressMeters - TRAFFIC_PASSED_CLEARANCE_METERS;
+        });
+        const allReportedIncidentsAlreadyPassed = allIncidents.length > 0 && incidents.length === 0;
+        const aPreviouslyTrackedIncidentWasPassed = [...previousIncidentRouteEnds.values()].some(
+          (endMeters) => Number.isFinite(endMeters) &&
+            endMeters < currentProgressMeters - TRAFFIC_PASSED_CLEARANCE_METERS,
+        );
+        trafficKnownRouteEndsRef.current = nextIncidentRouteEnds;
         latestTrafficIncidentsRef.current = incidents;
         const jamIncidents = incidents.filter((incident) => incident.category === "jam");
         const longestJamDelay = jamIncidents.reduce((longest, incident) => {
@@ -463,7 +590,7 @@ export default function NavigationMode({
         const incidentCountIncreased = !firstCheck && incidents.length > previousIncidentCount;
         const nextKnown = new Map<string, string>();
         const changed = incidents.filter((incident: any) => {
-          const id = String(incident.id || "");
+          const id = getTrafficIncidentKey(incident);
           const fingerprint = JSON.stringify({
             category: incident.category,
             severity: incident.severity,
@@ -502,8 +629,14 @@ export default function NavigationMode({
             await sendTrafficPush("Perturbation sur ton trajet", description + delay + " · " + (first.severity || "niveau non précisé"));
           }
         } else if (incidents.length === 0 && hadIncidents) {
-          speakTrafficText("Information trafic. Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant. La voie semble dégagée.");
-          await sendTrafficPush("Trafic — voie dégagée", "Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant.");
+          if (allReportedIncidentsAlreadyPassed || aPreviouslyTrackedIncidentWasPassed) {
+            // Le conducteur a dépassé le dernier incident : ne pas annoncer une fausse
+            // "voie dégagée", ni envoyer une notification devenue inutile.
+            setTrafficMonitorStatus("Surveillance active · les perturbations sont derrière vous ; aucune nouvelle alerte.");
+          } else {
+            speakTrafficText("Information trafic. Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant. La voie semble dégagée.");
+            await sendTrafficPush("Trafic — voie dégagée", "Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant.");
+          }
         } else if (incidents.length > 0 && (changed.length > 0 || incidentCountIncreased)) {
           // Les incidents inchangés restent silencieux. En cas de hausse, l'annonce
           // indique clairement que le nombre de perturbations a augmenté.
@@ -829,7 +962,7 @@ export default function NavigationMode({
 
 
       {!active ? (
-        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le premier contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
+        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficKnownRouteEndsRef.current.clear(); trafficProgressMetersRef.current = null; trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le premier contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
           <span>Démarrer le suivi GPS</span><span className="button-arrow">⌖</span>
         </button>
       ) : (
