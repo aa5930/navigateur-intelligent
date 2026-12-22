@@ -629,14 +629,17 @@ export default function NavigationMode({
         trafficHadIncidentsRef.current = incidents.length > 0;
 
         if (firstCheck) {
-          // Le premier contrôle reste silencieux si aucun incident n'est détecté.
-          // S'il y a des perturbations, elles sont annoncées une seule fois.
+          // Le premier contrôle reste silencieux si aucun incident n'est détecté,
+          // mais son résultat doit toujours remplacer le statut « analyse en cours ».
           if (incidents.length > 0) {
+            setTrafficMonitorStatus("Surveillance active · " + incidents.length + " perturbation(s) détectée(s) · annonce en cours.");
             speakTrafficIncidents(incidents, true, undefined, announceRerouteAdvice);
             const first = incidents[0];
             const description = [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description || "Incident sur le parcours";
             const delay = first.delayMinutes !== null && first.delayMinutes !== undefined ? " · retard estimé : " + first.delayMinutes + " min" : "";
             await sendTrafficPush("Perturbation sur ton trajet", description + delay + " · " + (first.severity || "niveau non précisé"));
+          } else {
+            setTrafficMonitorStatus("Surveillance active · première analyse terminée : aucune perturbation détectée.");
           }
         } else if (incidents.length === 0 && hadIncidents) {
           if (allReportedIncidentsAlreadyPassed || aPreviouslyTrackedIncidentWasPassed) {
