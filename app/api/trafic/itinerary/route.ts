@@ -73,8 +73,7 @@ function matchesRouteGeometry(incident: Coordinate[], route: Coordinate[]) {
     validSegments++;
 
     const midpoint: Coordinate = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    let bestDistance = Infinity;
-    let bestAlignment = 0;
+    let bestAlignedDistance = Infinity;
     for (let j = 0; j < route.length - 1; j++) {
       const c = route[j], d = route[j + 1];
       const rx = (d[0] - c[0]) * scaleX;
@@ -82,15 +81,13 @@ function matchesRouteGeometry(incident: Coordinate[], route: Coordinate[]) {
       const routeLength = Math.hypot(rx, ry);
       if (routeLength < 1) continue;
       const alignment = Math.abs((ix * rx + iy * ry) / (incidentLength * routeLength));
+      if (alignment < parallelThreshold) continue;
       const distance = distanceToSegmentMeters(midpoint, c, d);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        bestAlignment = alignment;
-      }
+      if (distance < bestAlignedDistance) bestAlignedDistance = distance;
     }
-    if (bestDistance <= 25 && bestAlignment >= parallelThreshold) {
+    if (bestAlignedDistance <= 25) {
       alignedSegments++;
-      nearestAlignedDistance = Math.min(nearestAlignedDistance, bestDistance);
+      nearestAlignedDistance = Math.min(nearestAlignedDistance, bestAlignedDistance);
     }
   }
 
