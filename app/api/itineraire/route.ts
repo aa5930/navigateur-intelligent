@@ -240,7 +240,7 @@ export async function POST(request: Request) {
         "cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
         "carrière cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
         "carrieres du bassin de la sambre": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
-        "carrière de dompierre": "Société des Carrières de Dompierre, La Custodelle, 59440 Dompierre-sur-Helpe, France",
+        "carrière de dompierre": "77 Chemin de Dompierre, 59440 Dompierre-sur-Helpe, France",
         "bocahut — haut-lieu (59440)": "Carrières Bocahut, 22 Route de Cartignies, 59440 Haut-Lieu, France",
         "bocahut — glageon (59132)": "Carrière du Caillot, 29 Rue du Calvaire, 59132 Glageon, France",
         "secab — bellignies (59570)": "SECAB, CD 224, 59570 Bellignies, France",
