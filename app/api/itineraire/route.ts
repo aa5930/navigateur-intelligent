@@ -308,7 +308,7 @@ export async function POST(request: Request) {
         )
       );
       // Un point de dépôt ou de chargement déjà corrigé par l'administrateur
-      // est une source fiable : ne pas relancer Nominatim pour ce lieu.
+      // est une source fiable : ne pas relancer le géocodeur pour ce lieu.
       // Les livraisons continuent toutefois à récupérer le polygone réel de la commune.
       if (pointOverride && !isDelivery) {
         const coordinate: [number, number] = [Number(pointOverride.longitude), Number(pointOverride.latitude)];
@@ -431,7 +431,12 @@ export async function POST(request: Request) {
       geofenceRadii.push(geofenceRadius);
       geofenceGeometries.push(found.geofenceGeoJSON ?? null);
       geocodeCache.set(cacheKey, coordinate);
-      geocodeCacheGlobal.set(cacheKey, coordinate);
+      geocodeCacheGlobal.set(cacheKey, {
+        lon: String(coordinate[0]),
+        lat: String(coordinate[1]),
+        geofenceRadiusMeters: geofenceRadius,
+        geofenceGeoJSON: found.geofenceGeoJSON,
+      });
       geofenceRadiusCache.set(cacheKey, geofenceRadius);
       if (found.geofenceGeoJSON) geofenceGeometryCache.set(cacheKey, found.geofenceGeoJSON);
     }
