@@ -23,6 +23,7 @@ export default function PointEditorPage() {
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
   const [session, setSession] = useState<Session | null>(null);
   const [points, setPoints] = useState<MapPoint[]>([]);
+  const [recentPoints, setRecentPoints] = useState<Omit<MapPoint, "id">[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [draft, setDraft] = useState<Omit<MapPoint, "id">>({ name: "", kind: "Chargement", ...DEFAULT_POINT });
   const [isNew, setIsNew] = useState(true);
@@ -61,6 +62,19 @@ export default function PointEditorPage() {
     return () => subscription.unsubscribe();
   }, [supabase]);
 
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem("trajet-last-route-points");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setRecentPoints(parsed.filter((point) =>
+          point && typeof point.name === "string" && ["Dépôt", "Chargement", "Livraison"].includes(point.kind) &&
+          Number.isFinite(point.latitude) && Number.isFinite(point.longitude)
+        ));
+      }
+    } catch { setRecentPoints([]); }
+  }, []);
+
   useEffect(() => { void loadPoints(); }, [loadPoints]);
 
   useEffect(() => {
@@ -76,6 +90,15 @@ export default function PointEditorPage() {
     setSelectedId(point.id);
     setIsNew(false);
     setMessage("");
+  }
+
+  function chooseRecentPoint(point: Omit<MapPoint, "id">) {
+    const saved = points.find((item) => item.kind === point.kind && item.name === point.name);
+    if (saved) { choosePoint(saved); return; }
+    setSelectedId("");
+    setIsNew(true);
+    setDraft({ name: point.name, kind: point.kind, latitude: point.latitude, longitude: point.longitude, radius_m: point.radius_m });
+    setMessage("Point récupéré depuis le dernier itinéraire. Corrige-le puis enregistre-le.");
   }
 
   function newPoint() {
@@ -170,7 +193,12 @@ export default function PointEditorPage() {
         <div className="point-editor-layout">
           <aside className="point-editor-panel point-editor-list">
             <div className="point-editor-list-heading"><h2>Points enregistrés</h2><button className="point-editor-secondary" onClick={newPoint}>+ Nouveau</button></div>
-            {loading ? <p>Chargement…</p> : points.length === 0 ? <p>Aucun point personnalisé pour le moment.</p> : points.map((point) => (
+            {recentPoints.length > 0 && <div className="point-editor-recent"><strong>Dernière tournée calculée</strong>{recentPoints.map((point, index) => (
+              <button key={point.kind + point.name + index} className="point-editor-item" onClick={() => chooseRecentPoint(point)}>
+                <span><strong>{point.name}</strong><small>{point.kind} · point calculé</small></span><span>＋</span>
+              </button>
+            ))}</div>}
+            {loading ? <p>Chargement…</p> : points.length === 0 ? <p>Aucun point personnalisé enregistré.</p> : points.map((point) => (
               <button key={point.id} className={point.id === selectedId ? "point-editor-item active" : "point-editor-item"} onClick={() => choosePoint(point)}>
                 <span><strong>{point.name}</strong><small>{point.kind} · {point.radius_m} m</small></span><span>›</span>
               </button>
