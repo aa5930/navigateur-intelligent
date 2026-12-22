@@ -24,6 +24,19 @@ type RoutePreview = {
   speedLimitNote?: string;
 };
 
+type TrafficIncident = {
+  id: string;
+  category: string;
+  severity: string;
+  road: string;
+  from: string;
+  to: string;
+  delayMinutes: number | null;
+  lengthMeters: number;
+  description: string;
+  lastReportTime: string | null;
+};
+
 const DEPOT_ADDRESS = "87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France";
 
 function normalizePlace(value: string): string {
@@ -195,6 +208,9 @@ export default function Home() {
   const [routePreview, setRoutePreview] = useState<RoutePreview | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState("");
+  const [trafficIncidents, setTrafficIncidents] = useState<TrafficIncident[]>([]);
+  const [trafficIncidentStatus, setTrafficIncidentStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [trafficIncidentMessage, setTrafficIncidentMessage] = useState("");
   const [routeSaveToken, setRouteSaveToken] = useState(0);
   const [savedTourId, setSavedTourId] = useState<string | null>(null);
   const [currentPosition, setCurrentPosition] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -318,6 +334,55 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Calcul du trajet impossible.");
       setRoutePreview(data as RoutePreview);
+      setTrafficIncidents([]);
+      setTrafficIncidentStatus("loading");
+      setTrafficIncidentMessage("Analyse des incidents TomTom sur le tracé…");
+      try {
+        const incidentResponse = await fetch("/api/trafic/itinerary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ geometry: (data as RoutePreview).geometry }),
+        });
+        const incidentData = await incidentResponse.json();
+        if (!incidentResponse.ok) throw new Error(incidentData.error || "Analyse TomTom indisponible.");
+        const incidents = (Array.isArray(incidentData.incidents) ? incidentData.incidents : []) as TrafficIncident[];
+        setTrafficIncidents(incidents);
+        setTrafficIncidentStatus("ready");
+        setTrafficIncidentMessage(incidents.length
+          ? incidents.length + " perturbation(s) repérée(s) à proximité du parcours."
+          : "Aucun incident TomTom repéré à proximité du parcours au moment de l’analyse.");
+        const important = incidents.filter((incident) =>
+          incident.severity === "major" || incident.severity === "moderate" ||
+          (incident.delayMinutes !== null && incident.delayMinutes >= 10)
+        );
+        if (important.length) {
+          const alertKey = "tomtom-alert:" + important.map((incident) => incident.id).sort().join("|");
+          let alreadySent = false;
+          try { alreadySent = window.sessionStorage.getItem(alertKey) === "sent"; } catch { /* stockage facultatif */ }
+          if (!alreadySent) {
+            const supabase = getSupabaseBrowserClient();
+            const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
+            if (session) {
+              const first = important[0];
+              const place = [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description;
+              const delay = first.delayMinutes !== null ? " · retard estimé " + first.delayMinutes + " min" : "";
+              await fetch("/api/push/send", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+                body: JSON.stringify({
+                  eventType: "traffic_alert",
+                  title: "Perturbation sur ton trajet",
+                  body: (place + delay).slice(0, 220),
+                }),
+              }).catch(() => undefined);
+              try { window.sessionStorage.setItem(alertKey, "sent"); } catch { /* stockage facultatif */ }
+            }
+          }
+        }
+      } catch (incidentError) {
+        setTrafficIncidentStatus("error");
+        setTrafficIncidentMessage(incidentError instanceof Error ? incidentError.message : "Analyse TomTom impossible.");
+      }
       try {
         const preview = data as RoutePreview;
         const editablePoints = [
@@ -541,6 +606,35 @@ export default function Home() {
           <RouteMap geometry={routePreview.geometry} markers={routeMarkers} currentPosition={currentPosition} />
           <p className="map-legend"><span className="legend-dot depot-dot" /> Dépôt <span className="legend-dot load-dot" /> Chargement <span className="legend-dot delivery-dot" /> Livraison</p>
           <p className="map-note">{routePreview.note} Calcul basé sur OpenStreetMap / OSRM.</p>
+          <section className="traffic-card traffic-live traffic-predeparture" aria-live="polite">
+            <span className="traffic-icon" aria-hidden="true">⌁</span>
+            <div className="traffic-content">
+              <span className="traffic-kicker">ANALYSE DU TRACÉ · TOMTOM</span>
+              <strong>Incidents sur ton parcours</strong>
+              <p>{trafficIncidentMessage || (trafficIncidentStatus === "loading" ? "Analyse en cours…" : "L’analyse des incidents n’a pas encore été lancée.")}</p>
+              {trafficIncidentStatus === "loading" && <p>Récupération des données de circulation en temps réel…</p>}
+              {trafficIncidents.length > 0 && <ul className="speed-limit-list">
+                {trafficIncidents.map((incident) => {
+                  const categories: Record<string, string> = {
+                    jam: "Bouchon", accident: "Accident", roadWorks: "Travaux",
+                    roadClosed: "Route fermée", laneClosed: "Voie fermée",
+                    brokenDownVehicle: "Véhicule en panne", dangerousConditions: "Danger",
+                    flooding: "Inondation", fog: "Brouillard", ice: "Verglas",
+                    rain: "Pluie", wind: "Vent", unknown: "Incident",
+                  };
+                  const location = [incident.road, incident.from, incident.to].filter(Boolean).join(" · ");
+                  return <li key={incident.id}>
+                    <span className="traffic-dot traffic-congested" />
+                    <span><strong>{categories[incident.category] || incident.description}</strong>
+                    {location && <span> — {location}</span>}
+                    {incident.delayMinutes !== null && <span> · retard estimé : {incident.delayMinutes} min</span>}
+                    <small> · {incident.severity === "major" ? "important" : incident.severity === "moderate" ? "modéré" : "signalé"}</small></span>
+                  </li>;
+                })}
+              </ul>}
+              <small>Source : TomTom Traffic Incidents. Les données peuvent évoluer ; elles ne remplacent pas la signalisation routière. Ne consulte pas l’écran en conduisant.</small>
+            </div>
+          </section>
         </>}
         <NavigationMode
           steps={navigationSteps}

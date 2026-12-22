@@ -1,0 +1,161 @@
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+type Coordinate = [number, number];
+type Incident = {
+  id: string;
+  category: string;
+  severity: string;
+  road: string;
+  from: string;
+  to: string;
+  delayMinutes: number | null;
+  lengthMeters: number;
+  description: string;
+  lastReportTime: string | null;
+  coordinates: Coordinate[];
+};
+
+function flattenCoordinates(value: unknown, result: Coordinate[] = []): Coordinate[] {
+  if (!Array.isArray(value)) return result;
+  if (value.length >= 2 && typeof value[0] === "number" && typeof value[1] === "number") {
+    const [lon, lat] = value;
+    if (Number.isFinite(lon) && Number.isFinite(lat) && Math.abs(lon) <= 180 && Math.abs(lat) <= 90) {
+      result.push([lon, lat]);
+    }
+    return result;
+  }
+  for (const child of value) flattenCoordinates(child, result);
+  return result;
+}
+
+function distanceToSegmentMeters(point: Coordinate, a: Coordinate, b: Coordinate) {
+  const latitude = (point[1] + a[1] + b[1]) / 3;
+  const scaleX = 111320 * Math.cos(latitude * Math.PI / 180);
+  const scaleY = 110540;
+  const px = point[0] * scaleX, py = point[1] * scaleY;
+  const ax = a[0] * scaleX, ay = a[1] * scaleY;
+  const bx = b[0] * scaleX, by = b[1] * scaleY;
+  const dx = bx - ax, dy = by - ay;
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+}
+
+function distanceFromRoute(point: Coordinate, route: Coordinate[]) {
+  let nearest = Infinity;
+  for (let i = 0; i < route.length - 1; i++) {
+    nearest = Math.min(nearest, distanceToSegmentMeters(point, route[i], route[i + 1]));
+    if (nearest <= 1000) break;
+  }
+  return nearest;
+}
+
+function routeBoundingBoxes(route: Coordinate[]) {
+  const groups: Coordinate[][] = [];
+  const groupSize = Math.max(2, Math.ceil(route.length / 4));
+  for (let i = 0; i < route.length; i += groupSize - 1) {
+    const group = route.slice(i, Math.min(route.length, i + groupSize));
+    if (group.length >= 2) groups.push(group);
+  }
+  const boxes = groups.map((group) => {
+    const lons = group.map((p) => p[0]);
+    const lats = group.map((p) => p[1]);
+    const padding = 0.025;
+    return [
+      Math.min(...lons) - padding,
+      Math.min(...lats) - padding,
+      Math.max(...lons) + padding,
+      Math.max(...lats) + padding,
+    ] as [number, number, number, number];
+  });
+  return [...new Map(boxes.map((box) => [box.join(","), box])).values()];
+}
+
+export async function POST(request: Request) {
+  const apiKey = process.env.TOMTOM_API_KEY;
+  if (!apiKey) return Response.json({ error: "La clé TomTom n'est pas configurée sur le serveur." }, { status: 503 });
+
+  const body = await request.json().catch(() => ({}));
+  const rawGeometry = body?.geometry;
+  if (!Array.isArray(rawGeometry) || rawGeometry.length < 2 || rawGeometry.length > 20000) {
+    return Response.json({ error: "Le tracé du parcours est absent ou invalide." }, { status: 400 });
+  }
+  const route = rawGeometry.map((point: unknown) => Array.isArray(point) ? [Number(point[0]), Number(point[1])] as Coordinate : [NaN, NaN] as Coordinate);
+  if (route.some(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)) {
+    return Response.json({ error: "Le tracé contient des coordonnées invalides." }, { status: 400 });
+  }
+
+  try {
+    const boxes = routeBoundingBoxes(route);
+    const allIncidents = new Map<string, Incident>();
+    for (const box of boxes) {
+      const areaKm2 = (box[2] - box[0]) * 111.32 * Math.cos(((box[1] + box[3]) / 2) * Math.PI / 180) * (box[3] - box[1]) * 110.54;
+      if (areaKm2 > 10000) {
+        return Response.json({ error: "Le parcours couvre une zone trop étendue pour une seule analyse. Essaie de diviser la tournée en plusieurs trajets." }, { status: 422 });
+      }
+      const params = new URLSearchParams({
+        apiVersion: "2",
+        bbox: box.join(","),
+        timeValidity: "present",
+      });
+      const response = await fetch("https://api.tomtom.com/maps/orbis/traffic/incidents/details?" + params.toString(), {
+        headers: {
+          "TomTom-Api-Key": apiKey,
+          "TomTom-Api-Version": "2",
+          "Accept": "application/json",
+          "Accept-Language": "fr-FR",
+          "Attributes": "incidents(type,geometry(type,coordinates),properties(id,iconCategory,magnitudeOfDelay,events(description),from,to,lengthInMeters,delayInSeconds,roadNumbers,lastReportTime))",
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000),
+      });
+      if (response.status === 429) {
+        return Response.json({ error: "La limite temporaire de requêtes TomTom est atteinte. Réessaie un peu plus tard." }, { status: 429 });
+      }
+      if (!response.ok) {
+        const details = await response.json().catch(() => ({}));
+        const message = details?.detailedError?.message || "TomTom a refusé la demande (" + response.status + "). Vérifie que la clé autorise Traffic Incidents Orbis v2.";
+        return Response.json({ error: message }, { status: response.status >= 500 ? 502 : 400 });
+      }
+      const data = await response.json();
+      for (const item of Array.isArray(data?.incidents) ? data.incidents : []) {
+        const properties = item?.properties ?? {};
+        const coordinates = flattenCoordinates(item?.geometry?.coordinates);
+        if (!coordinates.length) continue;
+        const nearest = Math.min(...coordinates.map((point) => distanceFromRoute(point, route)));
+        if (nearest > 1000) continue;
+        const id = String(properties.id || coordinates[0].join(",") + "|" + String(properties.iconCategory || "unknown"));
+        const event = Array.isArray(properties.events) ? properties.events[0] : null;
+        const incident: Incident = {
+          id,
+          category: String(properties.iconCategory || "unknown"),
+          severity: String(properties.magnitudeOfDelay || "unknown"),
+          road: Array.isArray(properties.roadNumbers) ? properties.roadNumbers.join(", ") : "",
+          from: String(properties.from || ""),
+          to: String(properties.to || ""),
+          delayMinutes: Number.isFinite(Number(properties.delayInSeconds)) ? Math.max(0, Math.round(Number(properties.delayInSeconds) / 60)) : null,
+          lengthMeters: Number.isFinite(Number(properties.lengthInMeters)) ? Number(properties.lengthInMeters) : 0,
+          description: String(event?.description || properties.iconCategory || "Perturbation de circulation"),
+          lastReportTime: typeof properties.lastReportTime === "string" ? properties.lastReportTime : null,
+          coordinates,
+        };
+        allIncidents.set(id, incident);
+      }
+    }
+
+    const incidents = [...allIncidents.values()].sort((a, b) => {
+      const severityRank: Record<string, number> = { major: 0, moderate: 1, minor: 2, undefined: 3, unknown: 4 };
+      return (severityRank[a.severity] ?? 4) - (severityRank[b.severity] ?? 4);
+    });
+    return Response.json({
+      incidents,
+      count: incidents.length,
+      checkedAt: new Date().toISOString(),
+      source: "TomTom Traffic Incidents — Orbis v2",
+      boxesChecked: boxes.length,
+    }, { headers: { "Cache-Control": "no-store, max-age=0" } });
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "Analyse du trafic impossible." }, { status: 502 });
+  }
+}
