@@ -83,6 +83,7 @@ export default function NavigationMode({
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerSource, setTimerSource] = useState<"gps" | null>(null);
   const [timerReady, setTimerReady] = useState(false);
+  const timerStepId = useRef<string | null>(null);
 
   useEffect(() => {
     if (!active) return;
@@ -263,6 +264,16 @@ export default function NavigationMode({
   // livraison dans son contour cartographique. À la fin, l'étape avance automatiquement.
   // Tout mouvement, perte de précision ou sortie de zone remet le compteur à zéro.
   useEffect(() => {
+    const stepId = currentStep?.id ?? null;
+    if (timerStepId.current !== stepId) {
+      timerStepId.current = stepId;
+      if (timerSource === "gps" || timerSeconds > 0 || timerReady) {
+        setTimerSource(null);
+        setTimerSeconds(0);
+        setTimerReady(false);
+        return;
+      }
+    }
     const timedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
     const canContinue = active && insideDeliveryZone && movementStatus === "À l’arrêt" && timedStop;
     if (!canContinue) {
@@ -278,7 +289,7 @@ export default function NavigationMode({
       setTimerSeconds(300);
       setTimerReady(false);
     }
-  }, [active, insideDeliveryZone, movementStatus, timerSource, timerReady, currentStep?.kind]);
+  }, [active, insideDeliveryZone, movementStatus, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind]);
 
   useEffect(() => {
     if (!timerReady || timerSource !== "gps" || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt" || !isTimedStop) return;
