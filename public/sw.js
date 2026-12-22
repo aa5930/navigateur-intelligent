@@ -7,7 +7,7 @@ self.addEventListener("push", (event) => {
     icon: "/icon.svg",
     badge: "/icon.svg",
     tag: payload.tag || "trajet-notification",
-    renotify: false,
+    renotify: true,
     data: { url: payload.url || "/" },
   };
   event.waitUntil(self.registration.showNotification(title, options));

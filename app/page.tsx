@@ -397,15 +397,23 @@ export default function Home() {
                 incidents.length > 1 ? "+" + (incidents.length - 1) + " autre(s) perturbation(s)" : null,
               ].filter(Boolean).join(" · ")
             : "Aucune perturbation TomTom détectée sur ton itinéraire au moment de l’analyse.";
-          await fetch("/api/push/send", {
+          const pushResponse = await fetch("/api/push/send", {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
             body: JSON.stringify({
               eventType: "traffic_alert",
-              title: first ? "Perturbation sur ton trajet" : "Trajet — aucun incident détecté",
+              title: first ? "Perturbation sur ton trajet" : "Trajet — aucune perturbation",
               body: notificationBody.slice(0, 220),
             }),
-          }).catch(() => undefined);
+          });
+          const pushResult = await pushResponse.json().catch(() => ({}));
+          if (!pushResponse.ok) {
+            setTrafficIncidentMessage((current) => current + " · Notification non envoyée : " + (pushResult.error || "erreur du service push") + ".");
+          } else if (pushResult.sent > 0) {
+            setTrafficIncidentMessage((current) => current + " · Notification envoyée sur " + pushResult.sent + " appareil(s).");
+          } else {
+            setTrafficIncidentMessage((current) => current + " · Aucun appareil inscrit n’a reçu la notification. Vérifie les notifications dans Paramètres.");
+          }
         }
       } catch (incidentError) {
         setTrafficIncidentStatus("error");
