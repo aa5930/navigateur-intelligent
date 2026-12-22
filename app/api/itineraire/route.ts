@@ -6,6 +6,7 @@ type InputStop = { kind?: string; place: string };
 const DEPOT = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
 const geocodeCacheGlobal = new Map<string, [number, number]>();
+const geofenceRadiusCache = new Map<string, number>();
 let nominatimQueue: Promise<void> = Promise.resolve();
 let lastNominatimRequestAt = 0;
 
@@ -13,7 +14,7 @@ const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function searchNominatim(query: string) {
   const cached = geocodeCacheGlobal.get(query.toLowerCase());
-  if (cached) return { lon: String(cached[0]), lat: String(cached[1]) };
+  if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(query.toLowerCase()) ?? 50 };
 
   const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string } | null> => {
     const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
@@ -68,7 +69,18 @@ async function searchNominatim(query: string) {
     if (Array.isArray(results) && results[0]) {
       const coordinate: [number, number] = [Number(results[0].lon), Number(results[0].lat)];
       geocodeCacheGlobal.set(query.toLowerCase(), coordinate);
-      return results[0] as { lon: string; lat: string };
+      const bounds = Array.isArray(results[0].boundingbox) ? results[0].boundingbox.map(Number) : null;
+      let radiusMeters = 50;
+      if (bounds?.length === 4 && bounds.every(Number.isFinite)) {
+        const [south, north, west, east] = bounds;
+        const toRad = (value: number) => value * Math.PI / 180;
+        const latDistance = (north - south) * 110540;
+        const lonDistance = (east - west) * 111320 * Math.cos(toRad((north + south) / 2));
+        const halfDiagonal = Math.hypot(latDistance, lonDistance) / 2;
+        radiusMeters = Math.max(50, Math.min(15000, Math.ceil(halfDiagonal + 100)));
+      }
+      geofenceRadiusCache.set(query.toLowerCase(), radiusMeters);
+      return { ...(results[0] as { lon: string; lat: string }), geofenceRadiusMeters: radiusMeters };
     }
     return null;
   });
@@ -161,12 +173,14 @@ export async function POST(request: Request) {
     }
 
     const coordinates: [number, number][] = [];
+    const geofenceRadii: number[] = [];
     const geocodeCache = new Map<string, [number, number]>();
     for (const name of names) {
       const normalized = name.toLowerCase();
       const cachedCoordinate = geocodeCache.get(normalized);
       if (cachedCoordinate) {
         coordinates.push(cachedCoordinate);
+        geofenceRadii.push(geofenceRadiusCache.get(normalized) ?? 50);
         continue;
       }
       const placeAliases: Record<string, string> = {
@@ -237,7 +251,7 @@ export async function POST(request: Request) {
         ? "Limont-Fontaine, Nord, France"
         : "";
       const candidates = [query, fallbackQuery].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
-      let found: { lon: string; lat: string } | null = null;
+      let found: { lon: string; lat: string; geofenceRadiusMeters?: number } | null = null;
       for (const candidate of candidates) {
         const result = await searchNominatim(candidate);
         if (result) {
@@ -247,9 +261,13 @@ export async function POST(request: Request) {
       }
       if (!found) throw new Error("Lieu introuvable : " + name + ". Vérifie son orthographe ou précise la commune.");
       const coordinate: [number, number] = [Number(found.lon), Number(found.lat)];
+      const geofenceRadius = found.geofenceRadiusMeters ?? geofenceRadiusCache.get(candidates[0].toLowerCase()) ?? 50;
       coordinates.push(coordinate);
+      geofenceRadii.push(geofenceRadius);
       geocodeCache.set(normalized, coordinate);
       geocodeCacheGlobal.set(candidates[0].toLowerCase(), coordinate);
+      geofenceRadiusCache.set(normalized, geofenceRadius);
+      geofenceRadiusCache.set(candidates[0].toLowerCase(), geofenceRadius);
     }
 
     const coordString = coordinates.map(([lon, lat]) => lon + "," + lat).join(";");
@@ -290,6 +308,7 @@ export async function POST(request: Request) {
         kind: stop.kind || "Étape",
         place: stop.place,
         coordinate: coordinates[index + 1],
+        geofenceRadiusMeters: geofenceRadii[index + 1] ?? 50,
       })),
       geometry: route.geometry.coordinates,
       distanceKm: Math.round(route.distance / 100) / 10,
