@@ -115,6 +115,31 @@ export default function PointEditorPage() {
       <label>Mot de passe<input type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)} placeholder="Mot de passe" required /></label>
       <button className="point-editor-primary" type="submit">Se connecter</button>{message&&<p className="point-editor-message" role="status">{message}</p>}
     </form> : <><div className="point-editor-session"><span>Connecté : <strong>{username}</strong></span><button className="point-editor-secondary" onClick={signOut}>Se déconnecter</button></div>
+      <section className="maintenance-agent-panel" aria-label="Centre de maintenance IA">
+        <div className="maintenance-agent-top">
+          <div className="maintenance-agent-avatar" aria-hidden="true">✦</div>
+          <div className="maintenance-agent-heading">
+            <span className="maintenance-agent-eyebrow">SURVEILLANCE EXTERNE</span>
+            <h2>Agent IA de maintenance</h2>
+            <p>Un système indépendant qui surveille le fonctionnement du site sans intervenir dans les tournées.</p>
+          </div>
+          <span className="maintenance-agent-status"><i /> Contrôles programmés</span>
+        </div>
+        <div className="maintenance-agent-grid">
+          <div className="maintenance-agent-stat"><strong>15 min</strong><span>Fréquence de surveillance</span></div>
+          <div className="maintenance-agent-stat"><strong>Automatique</strong><span>Détection des anomalies</span></div>
+          <div className="maintenance-agent-stat"><strong>GitHub</strong><span>Ouverture d'un incident en cas d'échec</span></div>
+        </div>
+        <div className="maintenance-agent-checks">
+          <strong>Services contrôlés</strong>
+          <span>Application · Géocodage TomTom · Calcul d'itinéraire test · Trafic TomTom · Supabase · Configuration des notifications</span>
+        </div>
+        <div className="maintenance-agent-footer">
+          <span>Mode sécurisé : aucune modification automatique des fonctionnalités ou des données.</span>
+          <a href="https://github.com/aa5930/navigateur-intelligent/actions/workflows/maintenance-agent.yml" target="_blank" rel="noreferrer">Voir les contrôles GitHub ↗</a>
+        </div>
+        <p className="maintenance-agent-note">État affiché : surveillance configurée. Les diagnostics intelligents et les réparations autonomes ne sont pas encore activés.</p>
+      </section>
       <section className="point-editor-panel" aria-live="polite"><div className="point-editor-form-heading"><h2>Contrôle des points GPS</h2><button className="point-editor-secondary" onClick={loadPoints}>Relire la base</button></div><p>Comparaison entre les valeurs enregistrées et celles mémorisées lors du dernier aperçu de trajet sur cet appareil.</p>{auditRows.map(({point,status,detail})=><div key={point.id} className="point-editor-item"><span><strong>{point.name} · {point.kind}</strong><small>Base : {point.latitude}, {point.longitude} · rayon {point.radius_m} m</small><small>{detail}</small></span><strong>{status==="ok"?"Conforme":status==="mismatch"?"Écart":"À vérifier"}</strong></div>)}</section>
       <div className="point-editor-layout">
         <aside className="point-editor-panel point-editor-list"><div className="point-editor-list-heading"><h2>Points enregistrés</h2><button className="point-editor-secondary" onClick={newPoint}>+ Nouveau</button></div>
