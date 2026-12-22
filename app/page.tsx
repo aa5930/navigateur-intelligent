@@ -42,6 +42,7 @@ const DEPOT_ADDRESS = "87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, Fra
 function normalizePlace(value: string): string {
   const clean = value.replace(/[().,;]+$/g, "").trim();
   if (/^(st[\s-]*amand|saint[\s-]*amand)$/i.test(clean)) return "Saint-Amand";
+  if (/^(feignies|feny|feni|feigni)$/i.test(clean)) return "Feignies";
   if (/^(limont[\s-]*fontaine|cbs|carri[eè]re de limont[\s-]*fontaine)$/i.test(clean)) return "Carrière de Limont-Fontaine";
   if (/^(dompierre|carrière de dompierre)$/i.test(clean)) return "Carrière de Dompierre";
   return clean;
@@ -379,7 +380,7 @@ export default function Home() {
         setTrafficIncidents(incidents);
         setTrafficIncidentStatus("ready");
         setTrafficIncidentMessage(incidents.length
-          ? incidents.length + " perturbation(s) repérée(s) à proximité du parcours."
+          ? incidents.length + " perturbation(s) confirmée(s) sur les routes de ton parcours."
           : "Aucun incident TomTom détecté sur les routes de ton parcours au moment de l’analyse.");
         const supabase = getSupabaseBrowserClient();
         const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
