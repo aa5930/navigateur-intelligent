@@ -385,7 +385,11 @@ export async function POST(request: Request) {
     const speedLimitInfo = await readRouteSpeedLimits(route.geometry.coordinates as [number, number][]);
 
     return Response.json({
-      depot: { name: DEPOT, coordinate: coordinates[0] },
+      depot: {
+        name: DEPOT,
+        coordinate: coordinates[0],
+        geofenceRadiusMeters: mapPoints.find((point: any) => point.kind === "Dépôt" && normalizePointName(point.name) === normalizePointName(DEPOT))?.radius_m ?? 500,
+      },
       stops: stops.map((stop, index) => ({
         kind: stop.kind || "Étape",
         place: stop.place,
