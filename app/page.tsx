@@ -441,7 +441,31 @@ export default function Home() {
         }
       } catch (incidentError) {
         setTrafficIncidentStatus("error");
-        setTrafficIncidentMessage(incidentError instanceof Error ? incidentError.message : "Analyse TomTom impossible.");
+        const analysisError = incidentError instanceof Error ? incidentError.message : "Analyse TomTom impossible.";
+        setTrafficIncidentMessage(analysisError);
+        // Même si TomTom est indisponible, prévenir l'utilisateur : ne jamais laisser
+        // croire que le parcours est dégagé lorsqu'il n'a pas pu être vérifié.
+        try {
+          const pushResponse = await fetch("/api/push/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+            body: JSON.stringify({
+              eventType: "traffic_alert",
+              title: "Trafic non vérifié",
+              body: ("L’analyse du trafic a échoué : " + analysisError + ". Impossible de confirmer que ton trajet est dégagé.").slice(0, 220),
+            }),
+          });
+          const pushResult = await pushResponse.json().catch(() => ({}));
+          if (!pushResponse.ok) {
+            setTrafficIncidentMessage((current) => current + " · Notification d’erreur non envoyée : " + (pushResult.error || "service push indisponible") + ".");
+          } else if (pushResult.sent > 0) {
+            setTrafficIncidentMessage((current) => current + " · Notification d’indisponibilité envoyée sur " + pushResult.sent + " appareil(s).");
+          } else {
+            setTrafficIncidentMessage((current) => current + " · Aucun appareil inscrit n’a reçu la notification d’indisponibilité. Vérifie les notifications dans Paramètres.");
+          }
+        } catch {
+          setTrafficIncidentMessage((current) => current + " · Le service de notification n’a pas répondu.");
+        }
       }
       try {
         const preview = data as RoutePreview;
