@@ -9,6 +9,7 @@ self.addEventListener("push", (event) => {
     tag: payload.tag || "trajet-notification",
     renotify: true,
     data: { url: payload.url || "/" },
+    actions: [{ action: "open-traffic", title: "Ouvrir pour relancer" }],
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
