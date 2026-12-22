@@ -19,6 +19,7 @@ type GeocodeResult = {
 const geocodeCacheGlobal = new Map<string, GeocodeResult>();
 const geofenceRadiusCache = new Map<string, number>();
 const geofenceGeometryCache = new Map<string, GeofenceGeoJSON>();
+const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const cleanPlaceName = (value: string) =>
   value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
