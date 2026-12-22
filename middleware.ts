@@ -29,5 +29,5 @@ small{display:block;color:#94a3b8;margin-top:24px}
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/maintenance-agent/health).*)"],
 };
