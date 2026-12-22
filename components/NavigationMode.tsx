@@ -22,6 +22,23 @@ const DELIVERY_ZONE_RADIUS_METERS = 50;
 const LOADING_ZONE_RADIUS_METERS = 100;
 const DEPOT_ZONE_RADIUS_METERS = 500;
 const MAX_GPS_ACCURACY_METERS = 25;
+const TRAFFIC_POLL_INTERVAL_MS = 5 * 60 * 1000;
+const TRAFFIC_VOICE_STORAGE_KEY = "trajet-traffic-voice";
+
+function rankFrenchVoice(voice: SpeechSynthesisVoice) {
+  const name = voice.name.toLowerCase();
+  let score = 0;
+  if (/natural|neural|online|premium|enhanced/.test(name)) score += 100;
+  if (/fr-fr|france/.test(name + " " + voice.lang.toLowerCase())) score += 20;
+  if (!voice.localService) score += 10;
+  return score;
+}
+
+function sortFrenchVoices(voices: SpeechSynthesisVoice[]) {
+  return [...voices]
+    .filter((voice) => voice.lang.toLowerCase().startsWith("fr"))
+    .sort((a, b) => rankFrenchVoice(b) - rankFrenchVoice(a) || a.name.localeCompare(b.name, "fr"));
+}
 
 function normalizePlace(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -86,6 +103,10 @@ export default function NavigationMode({
   const [trafficMonitorStatus, setTrafficMonitorStatus] = useState("Surveillance du trafic inactive");
   const [voiceAnnouncementsEnabled, setVoiceAnnouncementsEnabled] = useState(true);
   const voiceAnnouncementsEnabledRef = useRef(true);
+  const [frenchVoices, setFrenchVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState("auto");
+  const frenchVoicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const selectedVoiceURIRef = useRef("auto");
   const latestTrafficIncidentsRef = useRef<TrafficIncident[]>([]);
   const latestPositionRef = useRef<Position | null>(null);
   const trafficBaselineRef = useRef(false);
@@ -107,8 +128,40 @@ export default function NavigationMode({
   const [timerReady, setTimerReady] = useState(false);
   const timerStepId = useRef<string | null>(null);
 
-  const speakTrafficText = (text: string) => {
-    if (!voiceAnnouncementsEnabledRef.current) return;
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const synthesis = window.speechSynthesis;
+    try {
+      const savedVoice = window.localStorage.getItem(TRAFFIC_VOICE_STORAGE_KEY);
+      if (savedVoice) {
+        selectedVoiceURIRef.current = savedVoice;
+        setSelectedVoiceURI(savedVoice);
+      }
+    } catch {
+      // Le réglage reste utilisable même si le stockage local est indisponible.
+    }
+    const refreshVoices = () => {
+      const voices = sortFrenchVoices(synthesis.getVoices());
+      frenchVoicesRef.current = voices;
+      setFrenchVoices(voices);
+    };
+    refreshVoices();
+    synthesis.addEventListener("voiceschanged", refreshVoices);
+    return () => synthesis.removeEventListener("voiceschanged", refreshVoices);
+  }, []);
+
+  const handleTrafficVoiceChange = (voiceURI: string) => {
+    selectedVoiceURIRef.current = voiceURI;
+    setSelectedVoiceURI(voiceURI);
+    try {
+      window.localStorage.setItem(TRAFFIC_VOICE_STORAGE_KEY, voiceURI);
+    } catch {
+      // La voix choisie reste active pour cette session.
+    }
+  };
+
+  const speakTrafficText = (text: string, force = false) => {
+    if (!force && !voiceAnnouncementsEnabledRef.current) return;
     if (typeof window === "undefined" || !("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
       setTrafficMonitorStatus("Surveillance active · lecture vocale non prise en charge par ce navigateur.");
       return;
@@ -117,18 +170,27 @@ export default function NavigationMode({
     synthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "fr-FR";
-    utterance.rate = 0.96;
+    utterance.rate = 0.93;
     utterance.pitch = 1;
     utterance.volume = 1;
-    const frenchVoice = synthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith("fr"));
-    if (frenchVoice) utterance.voice = frenchVoice;
+    const availableVoices = frenchVoicesRef.current.length
+      ? frenchVoicesRef.current
+      : sortFrenchVoices(synthesis.getVoices());
+    const selectedVoice = selectedVoiceURIRef.current === "auto"
+      ? availableVoices[0]
+      : availableVoices.find((voice) => voice.voiceURI === selectedVoiceURIRef.current) || availableVoices[0];
+    if (selectedVoice) utterance.voice = selectedVoice;
     utterance.onerror = () => {
       setTrafficMonitorStatus("Surveillance active · la lecture vocale a rencontré un problème.");
     };
     synthesis.speak(utterance);
   };
 
-  const speakTrafficIncidents = (incidents: TrafficIncident[], repeatAll = false) => {
+  const speakTrafficIncidents = (
+    incidents: TrafficIncident[],
+    repeatAll = false,
+    countChange?: { previous: number; current: number },
+  ) => {
     if (!incidents.length) {
       speakTrafficText("Contrôle du trafic terminé. Aucune perturbation n'est détectée sur le parcours restant.");
       return;
@@ -157,7 +219,9 @@ export default function NavigationMode({
     });
     const introduction = repeatAll
       ? "Récapitulatif complet du trafic."
-      : "Mise à jour du trafic.";
+      : countChange
+        ? "Attention. Le nombre de perturbations augmente : " + countChange.current + " maintenant, contre " + countChange.previous + " au contrôle précédent."
+        : "Mise à jour du trafic.";
     speakTrafficText(introduction + " " + incidents.length + " perturbation" + (incidents.length === 1 ? " détectée. " : "s détectées. ") + details.join(" "));
   };
 
@@ -378,6 +442,8 @@ export default function NavigationMode({
         const incidents = (Array.isArray(data.incidents) ? data.incidents : []) as TrafficIncident[];
         latestTrafficIncidentsRef.current = incidents;
         const firstCheck = !trafficBaselineRef.current;
+        const previousIncidentCount = firstCheck ? 0 : trafficKnownRef.current.size;
+        const incidentCountIncreased = !firstCheck && incidents.length > previousIncidentCount;
         const nextKnown = new Map<string, string>();
         const changed = incidents.filter((incident: any) => {
           const id = String(incident.id || "");
@@ -412,15 +478,31 @@ export default function NavigationMode({
         } else if (incidents.length === 0 && hadIncidents) {
           speakTrafficText("Information trafic. Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant. La voie semble dégagée.");
           await sendTrafficPush("Trafic — voie dégagée", "Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant.");
-        } else if (incidents.length > 0 && changed.length > 0) {
-          // À la première analyse, dicter toute la liste. Ensuite, ne dicter que les nouveautés
-          // et changements pour éviter de répéter les mêmes bouchons à chaque contrôle.
-          speakTrafficIncidents(firstCheck ? incidents : changed, firstCheck);
-          const first = changed[0];
+        } else if (incidents.length > 0 && (changed.length > 0 || incidentCountIncreased)) {
+          // Les incidents inchangés restent silencieux. En cas de hausse, l'annonce
+          // indique clairement que le nombre de perturbations a augmenté.
+          if (changed.length > 0) {
+            speakTrafficIncidents(
+              firstCheck ? incidents : changed,
+              firstCheck,
+              incidentCountIncreased
+                ? { previous: previousIncidentCount, current: incidents.length }
+                : undefined,
+            );
+          } else if (incidentCountIncreased) {
+            speakTrafficText("Le nombre de perturbations augmente : " + incidents.length + " maintenant, contre " + previousIncidentCount + " au dernier contrôle.");
+          }
+          const first = changed[0] || incidents[0];
           const description = [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description || "Incident sur le parcours";
           const delay = first.delayMinutes !== null && first.delayMinutes !== undefined ? " · retard estimé : " + first.delayMinutes + " min" : "";
           const extra = changed.length > 1 ? " · +" + (changed.length - 1) + " autre(s) changement(s)" : "";
-          await sendTrafficPush("Perturbation sur ton trajet", description + delay + " · " + (first.severity || "niveau non précisé") + extra);
+          const increase = incidentCountIncreased
+            ? "Nombre de perturbations en hausse : " + incidents.length + " contre " + previousIncidentCount + " au contrôle précédent. "
+            : "";
+          await sendTrafficPush(
+            incidentCountIncreased ? "Plus de bouchons sur ton trajet" : "Perturbation sur ton trajet",
+            increase + description + delay + " · " + (first.severity || "niveau non précisé") + extra,
+          );
         } else {
           setTrafficMonitorStatus("Surveillance active · " + incidents.length + " perturbation(s) suivie(s) · contrôle actualisé.");
         }
@@ -433,7 +515,7 @@ export default function NavigationMode({
 
     initialTimeout = window.setTimeout(() => {
       void pollTraffic();
-      intervalId = window.setInterval(() => void pollTraffic(), 120000);
+      intervalId = window.setInterval(() => void pollTraffic(), TRAFFIC_POLL_INTERVAL_MS);
     }, 10000);
 
     return () => {
@@ -696,7 +778,34 @@ export default function NavigationMode({
           Réécouter tous les bouchons
         </button>}
       </div>
-      <small className="navigation-hint">Lecture vocale en français : les perturbations détectées sont annoncées automatiquement. Active ou règle cette fonction à l’arrêt. La page doit rester ouverte au premier plan.</small>
+      <div className="traffic-voice-controls">
+        <label htmlFor="traffic-voice-select">Voix des annonces</label>
+        <select
+          id="traffic-voice-select"
+          value={selectedVoiceURI}
+          onChange={(event) => handleTrafficVoiceChange(event.target.value)}
+        >
+          <option value="auto">Automatique — meilleure voix française disponible</option>
+          {frenchVoices.map((voice) => (
+            <option key={voice.voiceURI} value={voice.voiceURI}>
+              {voice.name} · {voice.lang}{voice.localService ? "" : " · en ligne"}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="account-secondary"
+          onClick={() => speakTrafficText("Bonjour. Voici un exemple d'annonce de circulation. Bouchon sur votre parcours, retard estimé à quatre minutes.", true)}
+        >
+          Écouter la voix sélectionnée
+        </button>
+        <small>
+          Les voix proposées sont celles installées ou fournies par le navigateur sur cet appareil.
+          Le choix est mémorisé sur cet appareil.
+          {frenchVoices.length === 0 ? " Aucune voix française supplémentaire n'a encore été détectée." : ""}
+        </small>
+      </div>
+      <small className="navigation-hint">Analyse automatique au démarrage puis toutes les 5 minutes. Les mêmes bouchons ne sont pas répétés : seuls les nouveaux incidents ou les changements importants sont annoncés. La page doit rester ouverte au premier plan.</small>
 
       {!active ? (
         <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
@@ -707,7 +816,7 @@ export default function NavigationMode({
       )}
 
       {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} followCurrentPosition={false} trafficEnabled /></div>}
-      {active && <p className="navigation-hint" role="status" aria-live="polite">{trafficMonitorStatus} · contrôles toutes les 2 minutes. Garde la page ouverte pendant le suivi GPS.</p>}
+      {active && <p className="navigation-hint" role="status" aria-live="polite">{trafficMonitorStatus} · contrôles toutes les 5 minutes. Garde la page ouverte pendant le suivi GPS.</p>}
 
       {currentStep && (
         <div className="gps-timer-panel">
