@@ -6,9 +6,9 @@ import "leaflet/dist/leaflet.css";
 type Position = { latitude: number; longitude: number };
 type Props = {
   geometry: [number, number][];
-  markers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number }[];
+  markers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][][] | number[][][] } }[];
   currentPosition?: Position | null;
-  deliveryZone?: { center: [number, number]; radiusMeters: number } | null;
+  deliveryZone?: { center: [number, number]; radiusMeters: number; geoJSON?: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][][] | number[][][] } } | null;
   followCurrentPosition?: boolean;
   trafficEnabled?: boolean;
 };
@@ -34,7 +34,7 @@ export default function RouteMap({
   const element = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
   const currentMarkerRef = useRef<import("leaflet").CircleMarker | null>(null);
-  const zoneRef = useRef<import("leaflet").Circle | null>(null);
+  const zoneRef = useRef<import("leaflet").Layer | null>(null);
   const trafficLayerRef = useRef<import("leaflet").TileLayer | null>(null);
   const [trafficConfigured, setTrafficConfigured] = useState<boolean | null>(null);
 
@@ -92,9 +92,18 @@ export default function RouteMap({
       markers.forEach((marker, index) => {
         const [lon, lat] = marker.coordinate;
         const isDepot = index === 0;
-        // Affiche les zones estimées de toutes les livraisons et de tous les chargements.
-        // Seule la zone de l'étape actuelle est utilisée par la logique GPS/chronomètre.
-        if (!isDepot && marker.geofenceRadiusMeters && marker.geofenceRadiusMeters > 0) {
+        // Affiche le contour OSM lorsqu'il existe. Le rayon n'est qu'un secours
+        // pour les lieux dont la cartographie ne fournit aucune géométrie surfacique.
+        if (!isDepot && marker.geofenceGeoJSON) {
+          L.geoJSON(marker.geofenceGeoJSON as import("geojson").GeoJsonObject, {
+            style: {
+              color: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
+              weight: 2,
+              fillColor: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
+              fillOpacity: 0.09,
+            },
+          }).addTo(activeMap);
+        } else if (!isDepot && marker.geofenceRadiusMeters && marker.geofenceRadiusMeters > 0) {
           L.circle([lat, lon], {
             radius: marker.geofenceRadiusMeters,
             color: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
@@ -113,22 +122,26 @@ export default function RouteMap({
         }).addTo(activeMap);
         circle.bindPopup(
           "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
-            + (!isDepot && marker.geofenceRadiusMeters ? "<br/>Zone estimée : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
+            + (!isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
         );
       });
 
       if (deliveryZone) {
-        zoneRef.current = L.circle(
-          [deliveryZone.center[1], deliveryZone.center[0]],
-          {
-            radius: deliveryZone.radiusMeters,
-            color: "#328dff",
-            weight: 2,
-            dashArray: "7 7",
-            fillColor: "#328dff",
-            fillOpacity: 0.08,
-          },
-        ).addTo(activeMap);
+        zoneRef.current = deliveryZone.geoJSON
+          ? L.geoJSON(deliveryZone.geoJSON as import("geojson").GeoJsonObject, {
+              style: { color: "#328dff", weight: 3, dashArray: "7 7", fillColor: "#328dff", fillOpacity: 0.12 },
+            }).addTo(activeMap)
+          : L.circle(
+              [deliveryZone.center[1], deliveryZone.center[0]],
+              {
+                radius: deliveryZone.radiusMeters,
+                color: "#328dff",
+                weight: 2,
+                dashArray: "7 7",
+                fillColor: "#328dff",
+                fillOpacity: 0.08,
+              },
+            ).addTo(activeMap);
       }
 
       const boundsPoints = routePoints.length
@@ -162,22 +175,26 @@ export default function RouteMap({
       zoneRef.current?.remove();
       zoneRef.current = null;
       if (deliveryZone) {
-        zoneRef.current = L.circle(
-          [deliveryZone.center[1], deliveryZone.center[0]],
-          {
-            radius: deliveryZone.radiusMeters,
-            color: "#328dff",
-            weight: 2,
-            dashArray: "7 7",
-            fillColor: "#328dff",
-            fillOpacity: 0.08,
-          },
-        ).addTo(mapRef.current);
+        zoneRef.current = deliveryZone.geoJSON
+          ? L.geoJSON(deliveryZone.geoJSON as import("geojson").GeoJsonObject, {
+              style: { color: "#328dff", weight: 3, dashArray: "7 7", fillColor: "#328dff", fillOpacity: 0.12 },
+            }).addTo(mapRef.current)
+          : L.circle(
+              [deliveryZone.center[1], deliveryZone.center[0]],
+              {
+                radius: deliveryZone.radiusMeters,
+                color: "#328dff",
+                weight: 2,
+                dashArray: "7 7",
+                fillColor: "#328dff",
+                fillOpacity: 0.08,
+              },
+            ).addTo(mapRef.current);
       }
     }
     updateZone();
     return () => { cancelled = true; };
-  }, [deliveryZone?.center[0], deliveryZone?.center[1], deliveryZone?.radiusMeters]);
+  }, [deliveryZone?.center[0], deliveryZone?.center[1], deliveryZone?.radiusMeters, deliveryZone?.geoJSON]);
 
   useEffect(() => {
     let cancelled = false;
