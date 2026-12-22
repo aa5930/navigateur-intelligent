@@ -143,7 +143,7 @@ export default function RouteMap({
           }
         } else if (!isDepot && marker.kind === "Chargement") {
           L.circle([lat, lon], {
-            radius: 100,
+            radius: marker.geofenceRadiusMeters ?? 100,
             color: "#70c8ff",
             weight: 1.5,
             dashArray: "5 7",
@@ -162,7 +162,7 @@ export default function RouteMap({
           }).addTo(activeMap);
           circle.bindPopup(
             "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
-              + (!isDepot && marker.kind === "Chargement" ? "<br/>Zone GPS autour de l’adresse : " + 100 + " m" : !isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
+              + (!isDepot && marker.kind === "Chargement" ? "<br/>Zone GPS autour du point : " + (marker.geofenceRadiusMeters ?? 100) + " m" : !isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
           );
         }
       });
