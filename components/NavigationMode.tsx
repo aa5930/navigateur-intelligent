@@ -538,12 +538,12 @@ export default function NavigationMode({
             <strong>Chronomètre indicatif — étape actuelle</strong>
           </div>
           <div className="timer-countdown" aria-live="polite">
-            <span>{timerSource === "gps" ? (timerReady ? "5 minutes écoulées — passage automatique à l’étape suivante" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
+            <span>{timerSource === "gps" ? (timerReady ? (gpsDemoActive ? "Simulation : 5 minutes écoulées" : "5 minutes écoulées — passage automatique à l’étape suivante") : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
             <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
           </div>
           <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans un rayon de 50 m du lieu. Tout mouvement, signal GPS imprécis ou sortie de zone l’annule et le remet à zéro.</small>
-          {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées : passage automatique à l’étape suivante.</p>}
-          <small>Après 5 minutes d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante.</small>
+          {timerReady && <p className="timer-ready-message">{gpsDemoActive ? "Test terminé : les 5 minutes d’arrêt dans la zone ont été simulées. La tournée réelle reste intacte." : "Les 5 minutes sont écoulées : passage automatique à l’étape suivante."}</p>}
+          <small>{gpsDemoActive ? "En mode simulation, aucune étape réelle n’est validée." : "Après 5 minutes d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante."}</small>
         </div>
       )}
       <div className="gps-dashboard" aria-live="polite">
@@ -574,7 +574,7 @@ export default function NavigationMode({
       {displayStep ? (
         <div className="next-step-card">
           <div className="next-step-top">
-            <span>PROCHAINE ÉTAPE</span>
+            <span>{gpsDemoActive ? "ÉTAPE SIMULÉE" : "PROCHAINE ÉTAPE"}</span>
             <span>{displayStepIndex + 1} / {gpsDemoActive ? 1 : steps.length}</span>
           </div>
           <strong>{displayStep.kind} — {displayStep.place}</strong>
