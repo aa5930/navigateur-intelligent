@@ -444,7 +444,7 @@ export default function NavigationMode({
       {currentStep && (
         <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
           <strong>{insideDeliveryZone ? (isDepotStep ? "À proximité du dépôt" : "À proximité du repère de livraison") : (isDepotStep ? "Repère du dépôt non atteint" : "En approche de l’étape")}</strong>
-          <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : "Zone cartographique adaptée au lieu · rayon estimé : " + (currentZoneRadius >= 1000 ? (currentZoneRadius / 1000).toFixed(1).replace(".", ",") + " km" : currentZoneRadius + " m") + " autour de " + currentStep.place) : "Repère cartographique indisponible."}</span>
+          <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : currentDeliveryMarker?.geofenceGeoJSON ? "Contour géographique OpenStreetMap : " + currentStep.place : "Zone de secours autour de " + currentStep.place + " · rayon : " + (currentZoneRadius >= 1000 ? (currentZoneRadius / 1000).toFixed(1).replace(".", ",") + " km" : currentZoneRadius + " m")) : "Repère cartographique indisponible."}</span>
           <small>La position GPS vérifie si le camion se trouve dans le contour cartographique du lieu (ou dans un rayon de secours si aucun contour n’est disponible). Pour un chargement ou une livraison, le chronomètre démarre après confirmation d’un arrêt dans cette zone et valide automatiquement l’étape après 5 minutes. La validation manuelle reste disponible. Vérifier le lieu exact et ne jamais manipuler l’écran en conduisant.</small>
         </div>
       )}
