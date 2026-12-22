@@ -36,6 +36,7 @@ export default function RouteMap({
   const currentMarkerRef = useRef<import("leaflet").CircleMarker | null>(null);
   const zoneRef = useRef<import("leaflet").Layer | null>(null);
   const trafficLayerRef = useRef<import("leaflet").TileLayer | null>(null);
+  const baseLayerControlRef = useRef<import("leaflet").Control | null>(null);
   const [trafficConfigured, setTrafficConfigured] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -67,12 +68,16 @@ export default function RouteMap({
         zoomControl: false,
       });
       mapRef.current = activeMap;
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
-      }).addTo(activeMap);
-      L.control.zoom({ position: "topright" }).addTo(activeMap);
-
+      });
+      const satelliteLayer = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+        attribution: "Imagerie satellite © Esri, Maxar, Earthstar Geographics",
+        maxZoom: 19,
+      });
+      streetLayer.addTo(activeMap);
+      const overlays: Record<string, import("leaflet").Layer> = {};
       if (trafficEnabled) {
         trafficLayerRef.current = L.tileLayer("/api/trafic/tile/{z}/{x}/{y}", {
           opacity: 0.82,
@@ -80,6 +85,16 @@ export default function RouteMap({
           attribution: "Trafic temps réel © TomTom",
           crossOrigin: true,
         }).addTo(activeMap);
+        overlays["Trafic en direct"] = trafficLayerRef.current;
+      }
+      baseLayerControlRef.current = L.control.layers(
+        { "Plan classique": streetLayer, "Satellite": satelliteLayer },
+        overlays,
+        { position: "topright", collapsed: false },
+      ).addTo(activeMap);
+      L.control.zoom({ position: "topright" }).addTo(activeMap);
+
+      if (trafficEnabled) {
         const refreshTraffic = window.setInterval(() => trafficLayerRef.current?.redraw(), 120000);
         (activeMap as import("leaflet").Map & { __trafficRefresh?: number }).__trafficRefresh = refreshTraffic;
       }
@@ -94,7 +109,7 @@ export default function RouteMap({
         const isDepot = index === 0;
         // Affiche le contour OSM lorsqu'il existe. Le rayon n'est qu'un secours
         // pour les lieux dont la cartographie ne fournit aucune géométrie surfacique.
-        if (!isDepot && marker.geofenceGeoJSON) {
+        if (!isDepot && marker.kind !== "Chargement" && marker.geofenceGeoJSON) {
           L.geoJSON(marker.geofenceGeoJSON as import("geojson").GeoJsonObject, {
             style: {
               color: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
@@ -122,7 +137,7 @@ export default function RouteMap({
         }).addTo(activeMap);
         circle.bindPopup(
           "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
-            + (!isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
+            + (!isDepot && marker.kind === "Chargement" ? "<br/>Zone GPS autour de l’adresse : " + Math.round(marker.geofenceRadiusMeters || 100) + " m" : !isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
         );
       });
 
@@ -160,6 +175,7 @@ export default function RouteMap({
       const trafficRefresh = (mapRef.current as (import("leaflet").Map & { __trafficRefresh?: number }) | null)?.__trafficRefresh;
       if (trafficRefresh) window.clearInterval(trafficRefresh);
       trafficLayerRef.current = null;
+      baseLayerControlRef.current = null;
       mapRef.current?.remove();
       mapRef.current = null;
       currentMarkerRef.current = null;
