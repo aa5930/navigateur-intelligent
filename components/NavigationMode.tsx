@@ -758,7 +758,9 @@ export default function NavigationMode({
   }) : undefined;
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
   const isDeliveryStep = currentStep?.kind === "Livraison";
-  const isTimedStop = currentStep?.kind === "Chargement" || isDeliveryStep;
+  const isTimedStop = currentStep?.kind === "Chargement" || isDeliveryStep || isDepotStep;
+  const timerDurationMinutes = isDeliveryStep ? 1 : currentStep?.kind === "Chargement" ? 5 : isDepotStep ? 2 : 0;
+  const timerDurationLabel = timerDurationMinutes + " minute" + (timerDurationMinutes > 1 ? "s" : "");
   // Les étapes ordinaires peuvent être validées par un passager pendant le déplacement.
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
@@ -817,7 +819,7 @@ export default function NavigationMode({
         return;
       }
     }
-    const timedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
+    const timedStop = isTimedStop;
     const gpsIsFresh = gpsFixAt !== null && Date.now() - gpsFixAt <= 20000;
     const canContinue = active && gpsIsFresh && insideDeliveryZone && movementStatus === "À l’arrêt" && timedStop;
     if (!canContinue) {
@@ -830,10 +832,10 @@ export default function NavigationMode({
     }
     if (timerSource !== "gps" && !timerReady) {
       setTimerSource("gps");
-      setTimerSeconds(300);
+      setTimerSeconds(timerDurationMinutes * 60);
       setTimerReady(false);
     }
-  }, [active, insideDeliveryZone, movementStatus, gpsFixAt, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind]);
+  }, [active, insideDeliveryZone, movementStatus, gpsFixAt, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind, timerDurationMinutes]);
 
   useEffect(() => {
     if (!timerReady || timerSource !== "gps" || !active || gpsFixAt === null || Date.now() - gpsFixAt > 20000 || !insideDeliveryZone || movementStatus !== "À l’arrêt" || !isTimedStop) return;
@@ -918,11 +920,14 @@ export default function NavigationMode({
       stepIndex === steps.length - 1 &&
       currentStep?.kind === "Retour au dépôt" &&
       insideDeliveryZone &&
-      movementStatus === "À l’arrêt"
+      movementStatus === "À l’arrêt" &&
+      timerReady &&
+      gpsFixAt !== null &&
+      Date.now() - gpsFixAt <= 20000
     ) {
       completeCurrentStep();
     }
-  }, [active, dayFinished, stepIndex, steps.length, currentStep?.kind, insideDeliveryZone, movementStatus]);
+  }, [active, dayFinished, stepIndex, steps.length, currentStep?.kind, insideDeliveryZone, movementStatus, timerReady, gpsFixAt]);
 
   function restartTour() {
     setInsideDeliveryZone(false);
@@ -1030,12 +1035,12 @@ export default function NavigationMode({
             <strong>Chronomètre indicatif — étape actuelle</strong>
           </div>
           <div className="timer-countdown" aria-live="polite">
-            <span>{timerSource === "gps" ? (timerReady ? "5 minutes écoulées — passage automatique à l’étape suivante" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
+            <span>{timerSource === "gps" ? (timerReady ? "Délai écoulé (" + timerDurationLabel + ") — passage automatique à l’étape suivante" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
             <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
           </div>
           <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans la zone cartographique du lieu. Tout mouvement, signal GPS imprécis ou sortie de zone l’annule et le remet à zéro.</small>
-          {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées : passage automatique à l’étape suivante.</p>}
-          <small>Après 5 minutes d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante.</small>
+          {timerReady && <p className="timer-ready-message">Le délai de {timerDurationLabel} est écoulé : passage automatique à l’étape suivante.</p>}
+          <small>Après {timerDurationLabel} d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante.</small>
         </div>
       )}
       <div className="gps-dashboard" aria-live="polite">
@@ -1079,7 +1084,7 @@ export default function NavigationMode({
             ) : (
               <span className="navigation-hint">Démarre le GPS pour lancer le guidage vers cette étape.</span>
             )}
-            {isTimedStop && <p className="navigation-hint">Le passage automatique est prévu après 5 minutes d’arrêt confirmé. À l’arrêt, le conducteur peut valider lui-même. En déplacement, seul un passager doit utiliser le bouton.</p>}
+            {isTimedStop && <p className="navigation-hint">Le passage automatique est prévu après {timerDurationLabel} d’arrêt confirmé. À l’arrêt, le conducteur peut valider lui-même. En déplacement, seul un passager doit utiliser le bouton.</p>}
             {movementStatus !== "À l’arrêt" && !isDepotStep && <p className="navigation-hint">⚠️ Véhicule en mouvement : ne manipule pas l’écran en conduisant. La validation manuelle est réservée au passager.</p>}
             <button type="button" className="complete-step" aria-label="Valider l’étape en cours" onClick={completeCurrentStep} disabled={!canValidateCurrentStep}>
               {isDepotStep && movementStatus !== "À l’arrêt" ? "Retour au dépôt : attendre l’arrêt du véhicule" : isDepotStep && !insideDeliveryZone ? "Validation disponible à proximité du dépôt" : movementStatus !== "À l’arrêt" ? "Valider l’étape (passager uniquement)" : "Valider manuellement et passer à la suivante"}
@@ -1142,7 +1147,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité et le chronomètre sont des indications GPS approximatives. Pour une livraison, le compte à rebours démarre uniquement après confirmation GPS d’un arrêt à l’intérieur du contour communal réel ; si ce contour est indisponible, la validation automatique est bloquée. Pour un chargement, le rayon GPS du repère reste utilisé. Le retour au dépôt conserve un rayon de 500 m. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Pour une livraison, le compte à rebours dure 1 minute et démarre uniquement après confirmation GPS d’un arrêt à l’intérieur du contour communal réel ; si ce contour est indisponible, la validation automatique est bloquée. Pour un chargement, le rayon GPS du repère reste utilisé et le compte à rebours dure 5 minutes. Le retour au dépôt conserve le rayon GPS défini et le compte à rebours dure 2 minutes. L’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
