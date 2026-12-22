@@ -65,9 +65,10 @@ export default function NavigationMode({
   const [simulationStepIndex, setSimulationStepIndex] = useState(0);
   const [simulationCompletedCount, setSimulationCompletedCount] = useState(0);
   const [simulationMessage, setSimulationMessage] = useState("");
+  const [gpsDemoActive, setGpsDemoActive] = useState(false);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || gpsDemoActive) return;
     if (!("geolocation" in navigator)) {
       setError("La géolocalisation n’est pas disponible sur ce navigateur.");
       setActive(false);
@@ -184,16 +185,47 @@ export default function NavigationMode({
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [active, onPositionChange]);
+  }, [active, gpsDemoActive, onPositionChange]);
 
-  const currentStep = steps[stepIndex];
-  const displayStepIndex = showTimerTest ? simulationStepIndex : stepIndex;
-  const displayStep = showTimerTest ? steps[simulationStepIndex] : currentStep;
+  useEffect(() => {
+    if (!gpsDemoActive) return;
+    const path = [
+      { latitude: 49.2640, longitude: 4.0420 },
+      { latitude: 49.2620, longitude: 4.0398 },
+      { latitude: 49.2600, longitude: 4.0370 },
+      { latitude: 49.2582, longitude: 4.0340 },
+      { latitude: 49.2566, longitude: 4.0317 },
+    ];
+    let index = 0;
+    const interval = window.setInterval(() => {
+      index += 1;
+      if (index < path.length) {
+        const next = path[index];
+        setPosition(next); onPositionChange(next); setGpsAccuracy(5); setSpeedKmh(25);
+        setMovementStatus("En déplacement");
+        setLocationStatus("Simulation GPS — approche de la livraison");
+      } else {
+        window.clearInterval(interval);
+        const arrival = path[path.length - 1];
+        setPosition(arrival); onPositionChange(arrival); setGpsAccuracy(5); setSpeedKmh(0);
+        setMovementStatus("À l’arrêt");
+        setLocationStatus("Simulation GPS — arrivé dans la zone de livraison");
+      }
+    }, 1800);
+    return () => window.clearInterval(interval);
+  }, [gpsDemoActive, onPositionChange]);
+
+  const gpsDemoStep: TourStep = { id: "gps-demo-delivery", kind: "Livraison", place: "Place d'Erlon, 51100 Reims" };
+  const currentStep = gpsDemoActive ? gpsDemoStep : steps[stepIndex];
+  const displayStepIndex = gpsDemoActive ? 0 : showTimerTest ? simulationStepIndex : stepIndex;
+  const displayStep = gpsDemoActive ? gpsDemoStep : showTimerTest ? steps[simulationStepIndex] : currentStep;
   const wantedCurrentPlace = currentStep ? normalizePlace(currentStep.place) : "";
-  const currentDeliveryMarker = currentStep ? routeMarkers.find((marker) => {
-    const markerPlace = normalizePlace(marker.name);
-    return Boolean(markerPlace && wantedCurrentPlace && markerPlace === wantedCurrentPlace);
-  }) : undefined;
+  const currentDeliveryMarker = gpsDemoActive
+    ? { name: "Place d'Erlon, 51100 Reims", kind: "Livraison", coordinate: [4.0317, 49.2566] as [number, number] }
+    : currentStep ? routeMarkers.find((marker) => {
+      const markerPlace = normalizePlace(marker.name);
+      return Boolean(markerPlace && wantedCurrentPlace && markerPlace === wantedCurrentPlace);
+    }) : undefined;
   const isDepotStep = currentStep?.kind === "Retour au dépôt";
   const isTimedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
   // Les étapes ordinaires peuvent être validées par un passager pendant le déplacement.
@@ -257,10 +289,10 @@ export default function NavigationMode({
   }, [showTimerTest, timerSource, timerReady, simulatedMovement, simulationStepIndex, steps]);
 
   useEffect(() => {
-    if (!timerReady || timerSource !== "gps" || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt" || showTimerTest || !isTimedStop) return;
+    if (!timerReady || timerSource !== "gps" || !active || gpsDemoActive || !insideDeliveryZone || movementStatus !== "À l’arrêt" || showTimerTest || !isTimedStop) return;
     // Validation automatique uniquement pour un arrêt réel, confirmé par GPS.
     completeCurrentStep();
-  }, [timerReady, timerSource, active, insideDeliveryZone, movementStatus, showTimerTest, isTimedStop, currentStep?.id]);
+  }, [timerReady, timerSource, active, gpsDemoActive, insideDeliveryZone, movementStatus, showTimerTest, isTimedStop, currentStep?.id]);
 
   useEffect(() => {
     if (!timerSource || timerSeconds <= 0 || timerPaused) return;
@@ -316,6 +348,7 @@ export default function NavigationMode({
       : "";
 
   function completeCurrentStep() {
+    if (gpsDemoActive) return;
     const step = steps[stepIndex];
     if (!step || !active || dayCompletionStarted.current) return;
     const isDepotReturn = step.kind === "Retour au dépôt";
@@ -400,6 +433,7 @@ export default function NavigationMode({
   }
 
   function stopTracking() {
+    setGpsDemoActive(false);
     setActive(false);
     setPosition(null);
     setExpanded(false);
@@ -422,7 +456,7 @@ export default function NavigationMode({
           <span className="navigation-kicker">MODE GPS + TOURNÉE</span>
           <h3>Suivre ma tournée</h3>
         </div>
-        <div className="navigation-heading-actions"><span className={active ? "gps-state gps-on" : "gps-state"}>{active ? "GPS actif" : "En pause"}</span>{expanded && <button type="button" className="navigation-collapse" onClick={() => setExpanded(false)}>Réduire ↓</button>}</div>
+        <div className="navigation-heading-actions"><span className={active ? "gps-state gps-on" : "gps-state"}>{gpsDemoActive ? "SIMULATION GPS" : active ? "GPS actif" : "En pause"}</span>{expanded && <button type="button" className="navigation-collapse" onClick={() => setExpanded(false)}>Réduire ↓</button>}</div>
       </div>
 
       {!active ? (
@@ -433,8 +467,33 @@ export default function NavigationMode({
         <button type="button" className="navigation-stop" onClick={stopTracking}>Arrêter le suivi GPS</button>
       )}
 
-      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} /></div>}
+      {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={gpsDemoActive ? [[4.0420, 49.2640], [4.0398, 49.2620], [4.0370, 49.2600], [4.0340, 49.2582], [4.0317, 49.2566]] : routeGeometry} markers={gpsDemoActive ? [{ name: "Départ simulation — Reims", kind: "Départ", coordinate: [4.0420, 49.2640] }, { name: "Place d'Erlon, 51100 Reims", kind: "Livraison", coordinate: [4.0317, 49.2566] }] : routeMarkers} currentPosition={position} deliveryZone={deliveryZone} followCurrentPosition={gpsDemoActive} /></div>}
 
+      <div className="timer-test-panel">
+        <div className="timer-test-heading">
+          <strong>Simulation GPS en direct</strong>
+          <button type="button" onClick={() => {
+            if (gpsDemoActive) {
+              setGpsDemoActive(false); setActive(false); setPosition(null); setGpsAccuracy(null); setSpeedKmh(null);
+              setInsideDeliveryZone(false); setTimerSource(null); setTimerSeconds(0); setTimerReady(false);
+              setLocationStatus("Simulation GPS arrêtée"); setMovementStatus("Simulation terminée");
+              onPositionChange(null); setExpanded(false); return;
+            }
+            setShowTimerTest(false); setGpsDemoActive(true); setActive(true); setExpanded(true);
+            setDayFinished(false); setInsideDeliveryZone(false); setTimerSource(null); setTimerSeconds(0); setTimerReady(false);
+            setGpsAccuracy(5); setSpeedKmh(25); setMovementStatus("En déplacement");
+            setLocationStatus("Simulation GPS — camion en route vers Reims");
+            const start = { latitude: 49.2640, longitude: 4.0420 }; setPosition(start); onPositionChange(start);
+          }}>{gpsDemoActive ? "Arrêter la simulation GPS" : "Lancer le camion vers Reims"}</button>
+        </div>
+        <div className="timer-test-content">
+          <p>Essai isolé : le camion virtuel rejoint la zone de livraison de la Place d'Erlon. Aucune étape réelle, aucun historique et aucune tournée ne sont modifiés.</p>
+          <div className="timer-test-status"><span>Destination</span><strong>Place d'Erlon, 51100 Reims</strong></div>
+          <div className="timer-test-status"><span>Zone GPS</span><strong>Rayon de 50 mètres</strong></div>
+          <div className="timer-test-status"><span>État du test</span><strong>{gpsDemoActive ? (insideDeliveryZone ? "Dans la zone — " + movementStatus : movementStatus) : "En attente du lancement"}</strong></div>
+          {gpsDemoActive && <p className="navigation-hint">À l’arrivée, le camion s’arrête et le compte à rebours de 5 minutes démarre. Le mode test ne valide pas la tournée réelle.</p>}
+        </div>
+      </div>
       <div className="timer-test-panel">
         <div className="timer-test-heading">
           <strong>Test du chronomètre (simulation)</strong>
@@ -516,13 +575,13 @@ export default function NavigationMode({
         <div className="next-step-card">
           <div className="next-step-top">
             <span>PROCHAINE ÉTAPE</span>
-            <span>{displayStepIndex + 1} / {steps.length}</span>
+            <span>{displayStepIndex + 1} / {gpsDemoActive ? 1 : steps.length}</span>
           </div>
           <strong>{displayStep.kind} — {displayStep.place}</strong>
-          <div className="navigation-progress"><span style={{ width: ((displayStepIndex / steps.length) * 100) + "%" }} /></div>
+          <div className="navigation-progress"><span style={{ width: ((displayStepIndex / Math.max(1, gpsDemoActive ? 1 : steps.length)) * 100) + "%" }} /></div>
           <div className="navigation-actions">
-            {showTimerTest ? (
-              <span className="navigation-hint">Progression affichée en mode test — la vraie tournée reste inchangée.</span>
+            {showTimerTest || gpsDemoActive ? (
+              <span className="navigation-hint">Simulation affichée — la vraie tournée reste inchangée.</span>
             ) : mapsUrl ? (
               <a className="navigation-maps-link" href={mapsUrl} target="_blank" rel="noreferrer">
                 Ouvrir le guidage Google Maps ↗
@@ -530,7 +589,7 @@ export default function NavigationMode({
             ) : (
               <span className="navigation-hint">Démarre le GPS pour lancer le guidage vers cette étape.</span>
             )}
-            {showTimerTest ? null : (
+            {showTimerTest || gpsDemoActive ? null : (
               <>
                 {isTimedStop && <p className="navigation-hint">Le passage automatique est prévu après 5 minutes d’arrêt confirmé. À l’arrêt, le conducteur peut valider lui-même. En déplacement, seul un passager doit utiliser le bouton.</p>}
                 {movementStatus !== "À l’arrêt" && !isDepotStep && <p className="navigation-hint">⚠️ Véhicule en mouvement : ne manipule pas l’écran en conduisant. La validation manuelle est réservée au passager.</p>}
