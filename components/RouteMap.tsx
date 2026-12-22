@@ -70,8 +70,9 @@ export default function RouteMap({
         zoomControl: false,
       });
       mapRef.current = activeMap;
-      activeMap.on("dragstart zoomstart", () => {
-        userMovedMapRef.current = true;
+      activeMap.on("dragstart zoomstart", (event) => {
+        // Ignorer les changements de vue programmatiques (cadrage initial / bouton).
+        if (event.originalEvent) userMovedMapRef.current = true;
       });
       const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
