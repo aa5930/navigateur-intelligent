@@ -414,7 +414,7 @@ export default function NavigationMode({
       {currentStep && (
         <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
           <strong>{insideDeliveryZone ? (isDepotStep ? "À proximité du dépôt" : "À proximité du repère de livraison") : (isDepotStep ? "Repère du dépôt non atteint" : "En approche de l’étape")}</strong>
-          <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : "Repère indicatif dans un rayon de 50 m autour de " + currentStep.place) : "Repère cartographique indisponible."}</span>
+          <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : "Zone cartographique adaptée au lieu · rayon estimé : " + (currentZoneRadius >= 1000 ? (currentZoneRadius / 1000).toFixed(1).replace(".", ",") + " km" : currentZoneRadius + " m") + " autour de " + currentStep.place) : "Repère cartographique indisponible."}</span>
           <small>La position GPS vérifie la proximité du site. Pour un chargement ou une livraison, le chronomètre démarre après confirmation d’un arrêt dans la zone adaptée au lieu et valide automatiquement l’étape après 5 minutes. La validation manuelle reste disponible. Vérifier le lieu exact et ne jamais manipuler l’écran en conduisant.</small>
         </div>
       )}
