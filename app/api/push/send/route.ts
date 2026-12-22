@@ -35,6 +35,8 @@ export async function POST(request: Request) {
   webpush.setVapidDetails(subject, publicKey, privateKey);
   let sent = 0;
   const expired: string[] = [];
+  let failed = 0;
+  let lastFailureCode: number | null = null;
   await Promise.all(subscriptions.map(async (row) => {
     try {
       await webpush.sendNotification(row.subscription, JSON.stringify({
@@ -45,10 +47,17 @@ export async function POST(request: Request) {
       }));
       sent += 1;
     } catch (pushError) {
+      failed += 1;
       const statusCode = (pushError as { statusCode?: number }).statusCode;
+      if (typeof statusCode === "number") lastFailureCode = statusCode;
       if (statusCode === 404 || statusCode === 410) expired.push(row.id);
     }
   }));
   if (expired.length) await supabase.from("push_subscriptions").delete().in("id", expired);
-  return Response.json({ sent, expired: expired.length });
+  return Response.json({
+    sent,
+    expired: expired.length,
+    failed,
+    ...(failed > 0 ? { reason: "push_delivery_failed", statusCode: lastFailureCode } : {}),
+  });
 }
