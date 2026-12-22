@@ -46,9 +46,57 @@ function distanceFromRoute(point: Coordinate, route: Coordinate[]) {
   let nearest = Infinity;
   for (let i = 0; i < route.length - 1; i++) {
     nearest = Math.min(nearest, distanceToSegmentMeters(point, route[i], route[i + 1]));
-    if (nearest <= 100) break;
+    if (nearest <= 15) break;
   }
   return nearest;
+}
+
+// Exige une proximité très courte et des segments globalement parallèles au tracé.
+// Une route qui croise le parcours à un carrefour ne suffit donc pas à déclencher une alerte.
+function matchesRouteGeometry(incident: Coordinate[], route: Coordinate[]) {
+  if (!incident.length || route.length < 2) return false;
+  if (incident.length === 1) return distanceFromRoute(incident[0], route) <= 15;
+
+  const parallelThreshold = Math.cos(25 * Math.PI / 180);
+  let alignedSegments = 0;
+  let validSegments = 0;
+  let nearestAlignedDistance = Infinity;
+
+  for (let i = 0; i < incident.length - 1; i++) {
+    const a = incident[i], b = incident[i + 1];
+    const latitude = ((a[1] + b[1]) / 2) * Math.PI / 180;
+    const scaleX = 111320 * Math.cos(latitude);
+    const ix = (b[0] - a[0]) * scaleX;
+    const iy = (b[1] - a[1]) * 110540;
+    const incidentLength = Math.hypot(ix, iy);
+    if (incidentLength < 1) continue;
+    validSegments++;
+
+    const midpoint: Coordinate = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    let bestDistance = Infinity;
+    let bestAlignment = 0;
+    for (let j = 0; j < route.length - 1; j++) {
+      const c = route[j], d = route[j + 1];
+      const rx = (d[0] - c[0]) * scaleX;
+      const ry = (d[1] - c[1]) * 110540;
+      const routeLength = Math.hypot(rx, ry);
+      if (routeLength < 1) continue;
+      const alignment = Math.abs((ix * rx + iy * ry) / (incidentLength * routeLength));
+      const distance = distanceToSegmentMeters(midpoint, c, d);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestAlignment = alignment;
+      }
+    }
+    if (bestDistance <= 25 && bestAlignment >= parallelThreshold) {
+      alignedSegments++;
+      nearestAlignedDistance = Math.min(nearestAlignedDistance, bestDistance);
+    }
+  }
+
+  return validSegments > 0 &&
+    alignedSegments / validSegments >= 0.6 &&
+    nearestAlignedDistance <= 25;
 }
 
 function routeBoundingBoxes(route: Coordinate[]) {
@@ -123,8 +171,7 @@ export async function POST(request: Request) {
         const properties = item?.properties ?? {};
         const coordinates = flattenCoordinates(item?.geometry?.coordinates);
         if (!coordinates.length) continue;
-        const nearest = Math.min(...coordinates.map((point) => distanceFromRoute(point, route)));
-        if (nearest > 100) continue;
+        if (!matchesRouteGeometry(coordinates, route)) continue;
         const id = String(properties.id || coordinates[0].join(",") + "|" + String(properties.iconCategory || "unknown"));
         const event = Array.isArray(properties.events) ? properties.events[0] : null;
         const incident: Incident = {
