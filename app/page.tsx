@@ -317,8 +317,6 @@ export default function Home() {
   const [trafficIncidents, setTrafficIncidents] = useState<TrafficIncident[]>([]);
   const [trafficIncidentStatus, setTrafficIncidentStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [trafficIncidentMessage, setTrafficIncidentMessage] = useState("");
-  const [trafficDemoSending, setTrafficDemoSending] = useState(false);
-  const [trafficDemoMessage, setTrafficDemoMessage] = useState("");
   const [routeSaveToken, setRouteSaveToken] = useState(0);
   const [savedTourId, setSavedTourId] = useState<string | null>(null);
   const [currentPosition, setCurrentPosition] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -368,34 +366,6 @@ export default function Home() {
       }
     }
   }, [savedTourId]);
-
-  async function sendTrafficDemo() {
-    setTrafficDemoSending(true);
-    setTrafficDemoMessage("");
-    try {
-      const supabase = getSupabaseBrowserClient();
-      const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
-      if (!session) throw new Error("Connecte-toi à ton compte pour recevoir la notification de démonstration.");
-      const response = await fetch("/api/push/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
-        body: JSON.stringify({
-          eventType: "test",
-          title: "DÉMO — Perturbation sur ton trajet",
-          body: "EXEMPLE FICTIF · A1 direction Lille · entre Lesquin et Seclin · bouchon sur 2,4 km · retard estimé : 12 min · niveau important.",
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Envoi de la démonstration impossible.");
-      setTrafficDemoMessage(result.sent > 0
-        ? "Exemple fictif envoyé. Vérifie ton téléphone : la notification indique route, secteur, longueur et retard."
-        : "Aucun appareil inscrit n’a reçu la démonstration. Vérifie l’activation des notifications.");
-    } catch (error) {
-      setTrafficDemoMessage(error instanceof Error ? error.message : "Impossible d’envoyer la démonstration.");
-    } finally {
-      setTrafficDemoSending(false);
-    }
-  }
 
   async function refreshTraffic() {
     setTrafficLoading(true);
@@ -884,13 +854,6 @@ export default function Home() {
                   </li>;
                 })}
               </ul>}
-              <div className="traffic-demo">
-                <p><strong>Exemple de notification fictive :</strong> A1 direction Lille, entre Lesquin et Seclin · bouchon sur 2,4 km · retard estimé : 12 min · niveau important.</p>
-                <button type="button" className="account-secondary" onClick={sendTrafficDemo} disabled={trafficDemoSending}>
-                  {trafficDemoSending ? "Envoi de l’exemple…" : "Tester une notification de perturbation"}
-                </button>
-                {trafficDemoMessage && <p role="status">{trafficDemoMessage}</p>}
-              </div>
               <small>Source : TomTom Traffic Incidents. Les données peuvent évoluer ; elles ne remplacent pas la signalisation routière. Ne consulte pas l’écran en conduisant.</small>
             </div>
           </section>
