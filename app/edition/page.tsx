@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import PointEditorMap from "@/components/PointEditorMap";
@@ -57,7 +58,7 @@ export default function PointEditorPage() {
     if(selected && !isNew) setDraft({name:selected.name,kind:selected.kind,latitude:selected.latitude,longitude:selected.longitude,radius_m:selected.radius_m});
   },[selectedId,selected?.updated_at,isNew]);
 
-  async function signIn(event:React.FormEvent<HTMLFormElement>) {
+  async function signIn(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if(!supabase) return;
     setMessage("Vérification des identifiants…");
