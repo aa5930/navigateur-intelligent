@@ -25,21 +25,17 @@ const MAX_GPS_ACCURACY_METERS = 25;
 const TRAFFIC_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const TRAFFIC_REROUTE_JAM_COUNT = 3;
 const TRAFFIC_REROUTE_DELAY_MINUTES = 15;
-const TRAFFIC_VOICE_STORAGE_KEY = "trajet-traffic-voice";
 
-function rankFrenchVoice(voice: SpeechSynthesisVoice) {
-  const name = voice.name.toLowerCase();
-  let score = 0;
-  if (/natural|neural|online|premium|enhanced/.test(name)) score += 100;
-  if (/fr-fr|france/.test(name + " " + voice.lang.toLowerCase())) score += 20;
-  if (!voice.localService) score += 10;
-  return score;
-}
-
-function sortFrenchVoices(voices: SpeechSynthesisVoice[]) {
-  return [...voices]
-    .filter((voice) => voice.lang.toLowerCase().startsWith("fr"))
-    .sort((a, b) => rankFrenchVoice(b) - rankFrenchVoice(a) || a.name.localeCompare(b.name, "fr"));
+function getPreferredTrafficVoice(voices: SpeechSynthesisVoice[]) {
+  const frenchVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith("fr"));
+  const isAmelieCanadian = (voice: SpeechSynthesisVoice) => {
+    const normalizedName = voice.name.toLowerCase().replace(/é/g, "e");
+    return normalizedName.includes("amelie") && voice.lang.toLowerCase().startsWith("fr-ca");
+  };
+  return frenchVoices.find(isAmelieCanadian)
+    ?? frenchVoices.find((voice) => voice.lang.toLowerCase().startsWith("fr-ca"))
+    ?? frenchVoices.find((voice) => voice.lang.toLowerCase().startsWith("fr-fr"))
+    ?? frenchVoices[0];
 }
 
 function normalizePlace(value: string) {
@@ -105,10 +101,7 @@ export default function NavigationMode({
   const [trafficMonitorStatus, setTrafficMonitorStatus] = useState("Surveillance du trafic inactive");
   const [voiceAnnouncementsEnabled, setVoiceAnnouncementsEnabled] = useState(true);
   const voiceAnnouncementsEnabledRef = useRef(true);
-  const [frenchVoices, setFrenchVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [selectedVoiceURI, setSelectedVoiceURI] = useState("auto");
   const frenchVoicesRef = useRef<SpeechSynthesisVoice[]>([]);
-  const selectedVoiceURIRef = useRef("auto");
   const latestTrafficIncidentsRef = useRef<TrafficIncident[]>([]);
   const latestPositionRef = useRef<Position | null>(null);
   const trafficBaselineRef = useRef(false);
@@ -134,34 +127,15 @@ export default function NavigationMode({
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     const synthesis = window.speechSynthesis;
-    try {
-      const savedVoice = window.localStorage.getItem(TRAFFIC_VOICE_STORAGE_KEY);
-      if (savedVoice) {
-        selectedVoiceURIRef.current = savedVoice;
-        setSelectedVoiceURI(savedVoice);
-      }
-    } catch {
-      // Le réglage reste utilisable même si le stockage local est indisponible.
-    }
     const refreshVoices = () => {
-      const voices = sortFrenchVoices(synthesis.getVoices());
-      frenchVoicesRef.current = voices;
-      setFrenchVoices(voices);
+      frenchVoicesRef.current = synthesis.getVoices().filter((voice) =>
+        voice.lang.toLowerCase().startsWith("fr"),
+      );
     };
     refreshVoices();
     synthesis.addEventListener("voiceschanged", refreshVoices);
     return () => synthesis.removeEventListener("voiceschanged", refreshVoices);
   }, []);
-
-  const handleTrafficVoiceChange = (voiceURI: string) => {
-    selectedVoiceURIRef.current = voiceURI;
-    setSelectedVoiceURI(voiceURI);
-    try {
-      window.localStorage.setItem(TRAFFIC_VOICE_STORAGE_KEY, voiceURI);
-    } catch {
-      // La voix choisie reste active pour cette session.
-    }
-  };
 
   const speakTrafficText = (text: string, force = false) => {
     if (!force && !voiceAnnouncementsEnabledRef.current) return;
@@ -172,17 +146,15 @@ export default function NavigationMode({
     const synthesis = window.speechSynthesis;
     synthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "fr-FR";
+    utterance.lang = "fr-CA";
     utterance.rate = 0.93;
     utterance.pitch = 1;
     utterance.volume = 1;
     const availableVoices = frenchVoicesRef.current.length
       ? frenchVoicesRef.current
-      : sortFrenchVoices(synthesis.getVoices());
-    const selectedVoice = selectedVoiceURIRef.current === "auto"
-      ? availableVoices[0]
-      : availableVoices.find((voice) => voice.voiceURI === selectedVoiceURIRef.current) || availableVoices[0];
-    if (selectedVoice) utterance.voice = selectedVoice;
+      : synthesis.getVoices();
+    const preferredVoice = getPreferredTrafficVoice(availableVoices);
+    if (preferredVoice) utterance.voice = preferredVoice;
     utterance.onerror = () => {
       setTrafficMonitorStatus("Surveillance active · la lecture vocale a rencontré un problème.");
     };
@@ -809,34 +781,7 @@ export default function NavigationMode({
           Réécouter tous les bouchons
         </button>}
       </div>
-      <div className="traffic-voice-controls">
-        <label htmlFor="traffic-voice-select">Voix des annonces</label>
-        <select
-          id="traffic-voice-select"
-          value={selectedVoiceURI}
-          onChange={(event) => handleTrafficVoiceChange(event.target.value)}
-        >
-          <option value="auto">Automatique — meilleure voix française disponible</option>
-          {frenchVoices.map((voice) => (
-            <option key={voice.voiceURI} value={voice.voiceURI}>
-              {voice.name} · {voice.lang}{voice.localService ? "" : " · en ligne"}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className="account-secondary"
-          onClick={() => speakTrafficText("Bonjour. Voici un exemple d'annonce de circulation. Bouchon sur votre parcours, retard estimé à quatre minutes.", true)}
-        >
-          Écouter la voix sélectionnée
-        </button>
-        <small>
-          Les voix proposées sont celles installées ou fournies par le navigateur sur cet appareil.
-          Le choix est mémorisé sur cet appareil.
-          {frenchVoices.length === 0 ? " Aucune voix française supplémentaire n'a encore été détectée." : ""}
-        </small>
-      </div>
-      <small className="navigation-hint">Analyse automatique au démarrage puis toutes les 5 minutes. Les mêmes bouchons ne sont pas répétés : seuls les nouveaux incidents ou les changements importants sont annoncés. La page doit rester ouverte au premier plan.</small>
+      <small className="navigation-hint">Voix par défaut : Amélie (fr-CA) lorsqu’elle est disponible sur cet appareil. Analyse automatique au démarrage puis toutes les 5 minutes. Les mêmes bouchons ne sont pas répétés : seuls les nouveaux incidents ou les changements importants sont annoncés. La page doit rester ouverte au premier plan.</small>
 
       {!active ? (
         <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
