@@ -205,8 +205,15 @@ export default function Home() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (mounted) setAuthStatus(session?.user ? "signed-in" : "signed-out");
     });
+    // Déconnexion locale lorsque l'utilisateur quitte réellement la page.
+    // pagehide est préférable à visibilitychange : changer d'onglet ne déconnecte pas.
+    const handlePageHide = () => {
+      void supabase.auth.signOut({ scope: "local" });
+    };
+    window.addEventListener("pagehide", handlePageHide);
     return () => {
       mounted = false;
+      window.removeEventListener("pagehide", handlePageHide);
       subscription.unsubscribe();
     };
   }, []);
@@ -356,6 +363,127 @@ export default function Home() {
     return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${destination}&travelmode=driving${waypoints ? `&waypoints=${waypoints}` : ""}`;
   }, [stops, tourSteps]);
 
+  async function analyzeRouteTraffic(geometry: [number, number][]) {
+    setTrafficIncidents([]);
+    setTrafficIncidentStatus("loading");
+    setTrafficIncidentMessage("Le serveur contrôle actuellement les bouchons et les incidents sur ton itinéraire…");
+    const supabase = getSupabaseBrowserClient();
+    const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
+    if (!session?.user) {
+      setTrafficIncidentStatus("error");
+      setTrafficIncidentMessage("Session expirée. Reconnecte-toi puis relance l’analyse du trafic.");
+      return;
+    }
+
+    let incidentData: { incidents?: TrafficIncident[]; error?: string } | null = null;
+    let analysisError = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        setTrafficIncidentMessage(
+          attempt === 0
+            ? "Le serveur contrôle actuellement les bouchons et les incidents sur ton itinéraire…"
+            : "Nouvelle tentative automatique (" + (attempt + 1) + "/3) : le serveur relance le contrôle TomTom…"
+        );
+        const incidentResponse = await fetch("/api/trafic/itinerary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+          cache: "no-store",
+          body: JSON.stringify({ geometry }),
+        });
+        const parsed = await incidentResponse.json().catch(() => ({}));
+        if (!incidentResponse.ok) {
+          const message = parsed.error || "Analyse TomTom indisponible (HTTP " + incidentResponse.status + ").";
+          if ([429, 500, 502, 503, 504].includes(incidentResponse.status) && attempt < 2) {
+            analysisError = message;
+            await new Promise((resolve) => window.setTimeout(resolve, 800 * (attempt + 1)));
+            continue;
+          }
+          throw new Error(message);
+        }
+        incidentData = parsed;
+        analysisError = "";
+        break;
+      } catch (error) {
+        analysisError = error instanceof Error ? error.message : "Analyse TomTom impossible.";
+        if (attempt < 2) {
+          await new Promise((resolve) => window.setTimeout(resolve, 800 * (attempt + 1)));
+          continue;
+        }
+      }
+    }
+
+    if (!incidentData) {
+      setTrafficIncidentStatus("error");
+      setTrafficIncidentMessage("Le contrôle du trafic n’a pas abouti après 3 tentatives : " + (analysisError || "service TomTom momentanément indisponible.") + " Tu peux relancer l’analyse avec le bouton ci-dessous.");
+      try {
+        const pushResponse = await fetch("/api/push/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+          body: JSON.stringify({
+            eventType: "traffic_alert",
+            title: "Trafic non vérifié — relance possible",
+            body: ("Le contrôle du trafic a échoué après 3 tentatives : " + (analysisError || "TomTom indisponible") + ". Ouvre Navigateur Intelligent et appuie sur « Relancer l’analyse » pour réessayer.").slice(0, 220),
+          }),
+        });
+        const pushResult = await pushResponse.json().catch(() => ({}));
+        if (!pushResponse.ok) {
+          setTrafficIncidentMessage((current) => current + " La notification n’a pas pu être envoyée : " + (pushResult.error || "service push indisponible") + ".");
+        } else if (pushResult.sent > 0) {
+          setTrafficIncidentMessage((current) => current + " Notification de relance envoyée sur " + pushResult.sent + " appareil(s).");
+        } else {
+          setTrafficIncidentMessage((current) => current + " Aucun appareil n’est inscrit aux notifications : active-les dans Paramètres.");
+        }
+      } catch {
+        setTrafficIncidentMessage((current) => current + " Le service de notification n’a pas répondu.");
+      }
+      return;
+    }
+
+    const incidents = (Array.isArray(incidentData.incidents) ? incidentData.incidents : []) as TrafficIncident[];
+    setTrafficIncidents(incidents);
+    setTrafficIncidentStatus("ready");
+    setTrafficIncidentMessage(incidents.length
+      ? incidents.length + " perturbation(s) confirmée(s) sur les routes de ton parcours."
+      : "Contrôle terminé : aucune perturbation TomTom détectée sur les routes de ton parcours au moment de l’analyse.");
+
+    const first = incidents.find((incident) =>
+      incident.severity === "major" || incident.severity === "moderate" ||
+      (incident.delayMinutes !== null && incident.delayMinutes >= 10)
+    ) ?? incidents[0];
+    const notificationBody = first
+      ? [
+          [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description,
+          first.delayMinutes !== null ? "retard estimé : " + first.delayMinutes + " min" : null,
+          first.lengthMeters > 0 ? "portion concernée : " + (first.lengthMeters >= 1000 ? (first.lengthMeters / 1000).toFixed(1).replace(".", ",") + " km" : Math.round(first.lengthMeters) + " m") : null,
+          "niveau : " + (first.severity === "major" ? "important" : first.severity === "moderate" ? "modéré" : "signalé"),
+          incidents.length > 1 ? "+" + (incidents.length - 1) + " autre(s) perturbation(s)" : null,
+        ].filter(Boolean).join(" · ")
+      : "Aucune perturbation TomTom détectée sur ton itinéraire au moment de l’analyse.";
+    try {
+      const pushResponse = await fetch("/api/push/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+        body: JSON.stringify({
+          eventType: "traffic_alert",
+          title: first ? "Perturbation sur ton trajet" : "Trajet — aucune perturbation",
+          body: notificationBody.slice(0, 220),
+        }),
+      });
+      const pushResult = await pushResponse.json().catch(() => ({}));
+      if (!pushResponse.ok) {
+        setTrafficIncidentMessage((current) => current + " · Notification non envoyée : " + (pushResult.error || "erreur du service push") + ".");
+      } else if (pushResult.sent > 0) {
+        setTrafficIncidentMessage((current) => current + " · Notification envoyée sur " + pushResult.sent + " appareil(s).");
+      } else if (pushResult.failed > 0) {
+        setTrafficIncidentMessage((current) => current + " · Échec de livraison push (" + pushResult.failed + " appareil(s), code " + (pushResult.statusCode ?? "inconnu") + "). Réactive les notifications dans Paramètres.");
+      } else {
+        setTrafficIncidentMessage((current) => current + " · Aucun appareil inscrit n’a reçu la notification. Vérifie les notifications dans Paramètres.");
+      }
+    } catch {
+      setTrafficIncidentMessage((current) => current + " · Le service de notification n’a pas répondu.");
+    }
+  }
+
   async function calculateRoute() {
     const routeStops = tourSteps.length
       ? tourSteps.map((step) => ({ kind: step.kind, place: step.place }))
@@ -386,87 +514,7 @@ export default function Home() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Calcul du trajet impossible.");
       setRoutePreview(data as RoutePreview);
-      setTrafficIncidents([]);
-      setTrafficIncidentStatus("loading");
-      setTrafficIncidentMessage("Analyse des incidents TomTom sur le tracé…");
-      try {
-        const incidentResponse = await fetch("/api/trafic/itinerary", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
-          body: JSON.stringify({ geometry: (data as RoutePreview).geometry }),
-        });
-        const incidentData = await incidentResponse.json();
-        if (!incidentResponse.ok) throw new Error(incidentData.error || "Analyse TomTom indisponible.");
-        const incidents = (Array.isArray(incidentData.incidents) ? incidentData.incidents : []) as TrafficIncident[];
-        setTrafficIncidents(incidents);
-        setTrafficIncidentStatus("ready");
-        setTrafficIncidentMessage(incidents.length
-          ? incidents.length + " perturbation(s) confirmée(s) sur les routes de ton parcours."
-          : "Aucun incident TomTom détecté sur les routes de ton parcours au moment de l’analyse.");
-        if (session?.user) {
-          const first = incidents.find((incident) =>
-            incident.severity === "major" || incident.severity === "moderate" ||
-            (incident.delayMinutes !== null && incident.delayMinutes >= 10)
-          ) ?? incidents[0];
-          const notificationBody = first
-            ? [
-                [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description,
-                first.delayMinutes !== null ? "retard estimé : " + first.delayMinutes + " min" : null,
-                first.lengthMeters > 0 ? "portion concernée : " + (first.lengthMeters >= 1000 ? (first.lengthMeters / 1000).toFixed(1).replace(".", ",") + " km" : Math.round(first.lengthMeters) + " m") : null,
-                "niveau : " + (first.severity === "major" ? "important" : first.severity === "moderate" ? "modéré" : "signalé"),
-                incidents.length > 1 ? "+" + (incidents.length - 1) + " autre(s) perturbation(s)" : null,
-              ].filter(Boolean).join(" · ")
-            : "Aucune perturbation TomTom détectée sur ton itinéraire au moment de l’analyse.";
-          const pushResponse = await fetch("/api/push/send", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
-            body: JSON.stringify({
-              eventType: "traffic_alert",
-              title: first ? "Perturbation sur ton trajet" : "Trajet — aucune perturbation",
-              body: notificationBody.slice(0, 220),
-            }),
-          });
-          const pushResult = await pushResponse.json().catch(() => ({}));
-          if (!pushResponse.ok) {
-            setTrafficIncidentMessage((current) => current + " · Notification non envoyée : " + (pushResult.error || "erreur du service push") + ".");
-          } else if (pushResult.sent > 0) {
-            setTrafficIncidentMessage((current) => current + " · Notification envoyée sur " + pushResult.sent + " appareil(s).");
-          } else if (pushResult.failed > 0) {
-            setTrafficIncidentMessage((current) => current + " · Échec de livraison push (" + pushResult.failed + " appareil(s), code " + (pushResult.statusCode ?? "inconnu") + "). Réactive les notifications dans Paramètres.");
-          } else {
-            setTrafficIncidentMessage((current) => current + " · Aucun appareil inscrit n’a reçu la notification. Vérifie les notifications dans Paramètres.");
-          }
-        } else {
-          setTrafficIncidentMessage((current) => current + " · Notification non envoyée : aucune session de compte active. Reconnecte-toi puis relance l’aperçu.");
-        }
-      } catch (incidentError) {
-        setTrafficIncidentStatus("error");
-        const analysisError = incidentError instanceof Error ? incidentError.message : "Analyse TomTom impossible.";
-        setTrafficIncidentMessage(analysisError);
-        // Même si TomTom est indisponible, prévenir l'utilisateur : ne jamais laisser
-        // croire que le parcours est dégagé lorsqu'il n'a pas pu être vérifié.
-        try {
-          const pushResponse = await fetch("/api/push/send", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
-            body: JSON.stringify({
-              eventType: "traffic_alert",
-              title: "Trafic non vérifié",
-              body: ("L’analyse du trafic a échoué : " + analysisError + ". Impossible de confirmer que ton trajet est dégagé.").slice(0, 220),
-            }),
-          });
-          const pushResult = await pushResponse.json().catch(() => ({}));
-          if (!pushResponse.ok) {
-            setTrafficIncidentMessage((current) => current + " · Notification d’erreur non envoyée : " + (pushResult.error || "service push indisponible") + ".");
-          } else if (pushResult.sent > 0) {
-            setTrafficIncidentMessage((current) => current + " · Notification d’indisponibilité envoyée sur " + pushResult.sent + " appareil(s).");
-          } else {
-            setTrafficIncidentMessage((current) => current + " · Aucun appareil inscrit n’a reçu la notification d’indisponibilité. Vérifie les notifications dans Paramètres.");
-          }
-        } catch {
-          setTrafficIncidentMessage((current) => current + " · Le service de notification n’a pas répondu.");
-        }
-      }
+      await analyzeRouteTraffic((data as RoutePreview).geometry);
       try {
         const preview = data as RoutePreview;
         const editablePoints = [
@@ -719,7 +767,8 @@ export default function Home() {
               <span className="traffic-kicker">ANALYSE DU TRACÉ · TOMTOM</span>
               <strong>Incidents sur ton parcours</strong>
               <p>{trafficIncidentMessage || (trafficIncidentStatus === "loading" ? "Analyse en cours…" : "L’analyse des incidents n’a pas encore été lancée.")}</p>
-              {trafficIncidentStatus === "loading" && <p>Récupération des données de circulation en temps réel…</p>}
+              {trafficIncidentStatus === "loading" && <p className="traffic-analysis-live" role="status">⏳ Le serveur contrôle les bouchons et les incidents sur le parcours. Le résultat s’affichera dès que TomTom aura répondu.</p>}
+              {trafficIncidentStatus === "error" && <button type="button" className="account-secondary" onClick={() => void analyzeRouteTraffic(routePreview.geometry)} disabled={trafficIncidentStatus === "loading"}>Relancer l’analyse du trafic</button>}
               {trafficIncidents.length > 0 && <ul className="speed-limit-list">
                 {trafficIncidents.map((incident) => {
                   const categories: Record<string, string> = {
