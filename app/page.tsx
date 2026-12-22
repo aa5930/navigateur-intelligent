@@ -211,9 +211,16 @@ export default function Home() {
       void supabase.auth.signOut({ scope: "local" });
     };
     window.addEventListener("pagehide", handlePageHide);
+    // Sur une PWA iOS, pagehide n’est pas garanti à la fermeture depuis le sélecteur d’apps.
+    // visibilitychange est déclenché lorsque l’app passe réellement en arrière-plan.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") handlePageHide();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       mounted = false;
       window.removeEventListener("pagehide", handlePageHide);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       subscription.unsubscribe();
     };
   }, []);
