@@ -6,7 +6,7 @@ import "leaflet/dist/leaflet.css";
 type Position = { latitude: number; longitude: number };
 type Props = {
   geometry: [number, number][];
-  markers: { name: string; kind: string; coordinate: [number, number] }[];
+  markers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number }[];
   currentPosition?: Position | null;
   deliveryZone?: { center: [number, number]; radiusMeters: number } | null;
   followCurrentPosition?: boolean;
@@ -92,6 +92,18 @@ export default function RouteMap({
       markers.forEach((marker, index) => {
         const [lon, lat] = marker.coordinate;
         const isDepot = index === 0;
+        // Affiche les zones estimées de toutes les livraisons et de tous les chargements.
+        // Seule la zone de l'étape actuelle est utilisée par la logique GPS/chronomètre.
+        if (!isDepot && marker.geofenceRadiusMeters && marker.geofenceRadiusMeters > 0) {
+          L.circle([lat, lon], {
+            radius: marker.geofenceRadiusMeters,
+            color: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
+            weight: 1.5,
+            dashArray: "5 7",
+            fillColor: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
+            fillOpacity: 0.045,
+          }).addTo(activeMap);
+        }
         const circle = L.circleMarker([lat, lon], {
           radius: isDepot ? 9 : 7,
           color: "#0b1423",
@@ -100,7 +112,8 @@ export default function RouteMap({
           fillOpacity: 1,
         }).addTo(activeMap);
         circle.bindPopup(
-          "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name),
+          "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
+            + (!isDepot && marker.geofenceRadiusMeters ? "<br/>Zone estimée : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
         );
       });
 
