@@ -287,10 +287,7 @@ export default function NavigationMode({
     countChange?: { previous: number; current: number },
     recommendAlternative = false,
   ) => {
-    if (!incidents.length) {
-      speakTrafficText("Contrôle du trafic terminé. Aucune perturbation n'est détectée sur le parcours restant.");
-      return;
-    }
+    if (!incidents.length) return;
     const labels: Record<string, string> = {
       jam: "Bouchon",
       accident: "Accident",
@@ -617,12 +614,10 @@ export default function NavigationMode({
         trafficHadIncidentsRef.current = incidents.length > 0;
 
         if (firstCheck) {
-          // Le premier contrôle doit toujours être lu intégralement, même si les identifiants
-          // TomTom sont absents ou si la liste ne contient aucun changement détectable.
-          speakTrafficIncidents(incidents, true, undefined, announceRerouteAdvice);
-          if (incidents.length === 0) {
-            await sendTrafficPush("Trajet — aucune perturbation", "Surveillance automatique activée : aucune perturbation TomTom détectée sur le parcours restant.");
-          } else {
+          // Le premier contrôle reste silencieux si aucun incident n'est détecté.
+          // S'il y a des perturbations, elles sont annoncées une seule fois.
+          if (incidents.length > 0) {
+            speakTrafficIncidents(incidents, true, undefined, announceRerouteAdvice);
             const first = incidents[0];
             const description = [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description || "Incident sur le parcours";
             const delay = first.delayMinutes !== null && first.delayMinutes !== undefined ? " · retard estimé : " + first.delayMinutes + " min" : "";
@@ -668,13 +663,8 @@ export default function NavigationMode({
         } else {
           if (announceRerouteAdvice) {
             speakTrafficText("Il y a beaucoup de bouchons sur votre parcours. Un itinéraire alternatif est à envisager. Demandez à votre passager de le vérifier ou arrêtez-vous en sécurité avant de modifier la navigation.");
-          } else {
-            speakTrafficText(
-              incidents.length > 0
-                ? "Aucun changement sur les bouchons actuels."
-                : "Aucun changement : aucun bouchon n'est détecté sur le parcours.",
-            );
           }
+          // Aucun changement : silence complet. Le statut visuel continue d'être actualisé.
           setTrafficMonitorStatus("Surveillance active · " + incidents.length + " perturbation(s) suivie(s) · contrôle actualisé.");
         }
       } catch (error) {
@@ -962,7 +952,7 @@ export default function NavigationMode({
 
 
       {!active ? (
-        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficKnownRouteEndsRef.current.clear(); trafficProgressMetersRef.current = null; trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le premier contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
+        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficKnownRouteEndsRef.current.clear(); trafficProgressMetersRef.current = null; trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
           <span>Démarrer le suivi GPS</span><span className="button-arrow">⌖</span>
         </button>
       ) : (
