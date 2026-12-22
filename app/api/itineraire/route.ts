@@ -7,6 +7,8 @@ type InputStop = { kind?: string; place: string };
 
 const DEPOT = "87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France";
 
+type GeofenceGeoJSON = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
+
 type GeocodeResult = {
   lon: string;
   lat: string;
