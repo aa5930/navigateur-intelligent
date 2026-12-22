@@ -464,7 +464,8 @@ export default function NavigationMode({
 
 
   // Surveillance automatique TomTom pendant toute la session GPS active.
-  // Le tracé envoyé au serveur commence au point le plus proche de la position actuelle.
+  // Le serveur analyse le tracé complet ; le navigateur ne conserve que les incidents
+  // situés après la progression GPS actuelle, afin d'ignorer ceux déjà dépassés.
   useEffect(() => {
     if (!active || routeGeometry.length < 2) {
       setTrafficMonitorStatus(active ? "Tracé indisponible : surveillance trafic non démarrée" : "Surveillance du trafic inactive");
