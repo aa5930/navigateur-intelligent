@@ -9,27 +9,41 @@ const geocodeCacheGlobal = new Map<string, [number, number]>();
 let nominatimQueue: Promise<void> = Promise.resolve();
 let lastNominatimRequestAt = 0;
 
+const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 async function searchNominatim(query: string) {
   const cached = geocodeCacheGlobal.get(query.toLowerCase());
   if (cached) return { lon: String(cached[0]), lat: String(cached[1]) };
 
   const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string } | null> => {
     const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
-    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    if (wait) await waitMs(wait);
     let response: Response | null = null;
+    let lastNetworkError: unknown = null;
+
     for (let attempt = 0; attempt < 3; attempt++) {
       lastNominatimRequestAt = Date.now();
-      response = await fetch(
-        "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(query),
-        {
-          cache: "no-store",
-          headers: {
-            "User-Agent": "TrajetOpenRoutePreview/1.1",
-            "Accept-Language": "fr",
+      try {
+        response = await fetch(
+          "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(query),
+          {
+            cache: "no-store",
+            headers: {
+              "User-Agent": "TrajetOpenRoutePreview/1.1",
+              "Accept-Language": "fr",
+            },
+            signal: AbortSignal.timeout(15000),
           },
-          signal: AbortSignal.timeout(15000),
-        },
-      );
+        );
+      } catch (error) {
+        lastNetworkError = error;
+        if (attempt === 2) {
+          throw new Error("La recherche d'adresses est momentanément inaccessible. Vérifie ta connexion et réessaie dans une minute.");
+        }
+        await waitMs(1500 * (attempt + 1));
+        continue;
+      }
+
       if (response.ok) break;
       if (response.status !== 429 && response.status < 500) {
         throw new Error("Le service de recherche de lieux a refusé la requête (" + response.status + ").");
@@ -41,9 +55,15 @@ async function searchNominatim(query: string) {
       const delay = Number.isFinite(retryAfter) && retryAfter > 0
         ? Math.min(retryAfter * 1000, 10000)
         : 2000 * (attempt + 1);
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await waitMs(delay);
     }
-    if (!response?.ok) throw new Error("Le service de recherche de lieux est indisponible.");
+
+    if (!response?.ok) {
+      if (lastNetworkError) {
+        throw new Error("La recherche d'adresses n'a pas répondu. Réessaie dans une minute.");
+      }
+      throw new Error("Le service de recherche de lieux est indisponible.");
+    }
     const results = await response.json();
     if (Array.isArray(results) && results[0]) {
       const coordinate: [number, number] = [Number(results[0].lon), Number(results[0].lat)];
@@ -234,8 +254,28 @@ export async function POST(request: Request) {
 
     const coordString = coordinates.map(([lon, lat]) => lon + "," + lat).join(";");
     const routeUrl = "https://router.project-osrm.org/route/v1/driving/" + coordString + "?overview=full&geometries=geojson&steps=false";
-    const routeResponse = await fetch(routeUrl, { cache: "no-store", signal: AbortSignal.timeout(20000) });
-    if (!routeResponse.ok) throw new Error("Le calcul du parcours est indisponible pour le moment.");
+    let routeResponse: Response | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        routeResponse = await fetch(routeUrl, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(25000),
+        });
+        if (routeResponse.ok) break;
+        if (routeResponse.status < 500 && routeResponse.status !== 429) {
+          throw new Error("Le calcul du parcours a été refusé (" + routeResponse.status + ").");
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("a été refusé")) throw error;
+        if (attempt === 1) {
+          throw new Error("Le moteur de calcul d'itinéraire ne répond pas actuellement. Les adresses ont été trouvées ; réessaie dans une minute.");
+        }
+      }
+      if (attempt === 0) await waitMs(1800);
+    }
+    if (!routeResponse?.ok) {
+      throw new Error("Le moteur de calcul d'itinéraire est temporairement indisponible. Réessaie dans une minute.");
+    }
     const routeData = await routeResponse.json();
     const route = routeData?.routes?.[0];
     if (!route || !route.geometry?.coordinates) {
