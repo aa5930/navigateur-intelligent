@@ -11,7 +11,7 @@ export function getSupabaseBrowserClient(): SupabaseClient | null {
   if (!browserClient) {
     browserClient = createClient(url, publishableKey, {
       auth: {
-        persistSession: true,
+        persistSession: false,
         autoRefreshToken: true,
         detectSessionInUrl: true,
       },
