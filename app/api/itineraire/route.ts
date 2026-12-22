@@ -98,14 +98,13 @@ async function searchNominatim(query: string, communeBoundary = false) {
       const boundaryMatches = uniqueMatches.filter((item: any) =>
         item.category === "boundary" && item.type === "administrative" && isPolygon(item)
       );
-      const polygonMatches = uniqueMatches.filter(isPolygon);
+      // Seul un contour administratif peut servir de géofence de commune.
+      // Un autre polygone (parc, zone, propriété...) ne doit jamais être accepté.
       // En cas d'homonymes, ne jamais choisir arbitrairement une autre commune.
-      // Un code postal fourni permet de départager les résultats.
       const exactBoundary = boundaryMatches.length === 1 ? boundaryMatches[0] : undefined;
-      const exactPolygon = polygonMatches.length === 1 ? polygonMatches[0] : undefined;
       const exactPlace = uniqueMatches.length === 1 ? uniqueMatches[0] : undefined;
-      if (communeBoundary && !exactBoundary && !exactPolygon && !exactPlace) return null;
-      const selected = exactBoundary || exactPolygon || exactPlace || results[0];
+      if (communeBoundary && !exactBoundary && !exactPlace) return null;
+      const selected = exactBoundary || exactPlace || results[0];
       const coordinate: [number, number] = [Number(selected.lon), Number(selected.lat)];
       geocodeCacheGlobal.set(cacheKey, coordinate);
       const bounds = Array.isArray(selected.boundingbox) ? selected.boundingbox.map(Number) : null;
@@ -119,7 +118,7 @@ async function searchNominatim(query: string, communeBoundary = false) {
         radiusMeters = Math.max(50, Math.min(15000, Math.ceil(halfDiagonal + 100)));
       }
       geofenceRadiusCache.set(cacheKey, radiusMeters);
-      const rawGeometry = communeBoundary && !exactBoundary && !exactPolygon ? undefined : selected.geojson;
+      const rawGeometry = communeBoundary && !exactBoundary ? undefined : selected.geojson;
       const geofenceGeoJSON = rawGeometry && (rawGeometry.type === "Polygon" || rawGeometry.type === "MultiPolygon")
         ? rawGeometry as GeofenceGeoJSON
         : undefined;
