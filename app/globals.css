@@ -307,6 +307,8 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .history-item ol{margin:0;padding:0 12px 10px 30px}
 .history-item li{padding:7px 0;border-top:1px solid rgba(255,255,255,.07);font-size:10px;line-height:1.4}
 .history-item li time{display:block;color:var(--accent);font-size:9px;margin-top:3px}
+.history-replay-button{display:block;width:calc(100% - 24px);margin:0 12px 12px;text-align:center}
+.history-replay-warning{margin:0 12px 10px;padding:8px 10px;border-radius:8px;background:rgba(255,190,90,.1);color:#ffd28a;font-size:10px}
 .account-footnote{font-size:9px!important;color:#8293a7!important;margin:13px 0 0}
 .gps-timer-panel{margin-top:12px}
 .gps-timer-panel>small{display:block;color:var(--muted);font-size:9px;line-height:1.5;margin-top:8px}
