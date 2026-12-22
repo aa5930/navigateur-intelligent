@@ -79,7 +79,7 @@ async function searchNominatim(query: string, communeBoundary = false) {
     const results = await response.json();
     if (Array.isArray(results) && results[0]) {
       const cleanName = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const wantedName = cleanName(query.split(",")[0].trim());
+      const wantedName = cleanName(query.split(",")[0].replace(/\s*\(\d{4,5}\)\s*$/, "").trim());
       const isPolygon = (item: any) => item?.geojson && (item.geojson.type === "Polygon" || item.geojson.type === "MultiPolygon");
       const inSupportedCountry = (item: any) => ["fr", "be"].includes(String(item?.address?.country_code || "").toLowerCase());
       const exactBoundary = communeBoundary ? results.find((item: any) =>
@@ -89,7 +89,11 @@ async function searchNominatim(query: string, communeBoundary = false) {
       const exactPolygon = communeBoundary ? results.find((item: any) =>
         isPolygon(item) && inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
       ) : undefined;
-      const selected = exactBoundary || exactPolygon || results[0];
+      const exactPlace = communeBoundary ? results.find((item: any) =>
+        inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
+      ) : undefined;
+      if (communeBoundary && !exactBoundary && !exactPolygon && !exactPlace) return null;
+      const selected = exactBoundary || exactPolygon || exactPlace || results[0];
       const coordinate: [number, number] = [Number(selected.lon), Number(selected.lat)];
       geocodeCacheGlobal.set(cacheKey, coordinate);
       const bounds = Array.isArray(selected.boundingbox) ? selected.boundingbox.map(Number) : null;
@@ -103,7 +107,7 @@ async function searchNominatim(query: string, communeBoundary = false) {
         radiusMeters = Math.max(50, Math.min(15000, Math.ceil(halfDiagonal + 100)));
       }
       geofenceRadiusCache.set(cacheKey, radiusMeters);
-      const rawGeometry = selected.geojson;
+      const rawGeometry = communeBoundary && !exactBoundary && !exactPolygon ? undefined : selected.geojson;
       const geofenceGeoJSON = rawGeometry && (rawGeometry.type === "Polygon" || rawGeometry.type === "MultiPolygon")
         ? rawGeometry as GeofenceGeoJSON
         : undefined;
