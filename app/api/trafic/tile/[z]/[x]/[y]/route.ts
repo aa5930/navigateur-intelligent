@@ -28,14 +28,20 @@ export async function GET(_request: Request, { params }: RouteContext) {
   }
 
   const upstreamUrl = new URL(
-    "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/" +
-      zoom + "/" + tileX + "/" + tileY + ".png",
+    "https://api.tomtom.com/maps/orbis/traffic/flow/raster/tile/" +
+      zoom + "/" + tileX + "/" + tileY,
   );
-  upstreamUrl.searchParams.set("key", apiKey);
+  upstreamUrl.searchParams.set("apiVersion", "2");
+  upstreamUrl.searchParams.set("style", "light");
 
   try {
     const upstream = await fetch(upstreamUrl, {
       cache: "no-store",
+      headers: {
+        "TomTom-Api-Key": apiKey,
+        "TomTom-Api-Version": "2",
+        Accept: "image/png",
+      },
       signal: AbortSignal.timeout(12000),
     });
 
