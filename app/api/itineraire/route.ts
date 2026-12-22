@@ -222,8 +222,11 @@ export async function POST(request: Request) {
       const normalized = value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
       // « Dompierre » est le nom court utilisé sur les feuilles et dans les messages
       // pour désigner la carrière située au 77 chemin de Dompierre.
-      if (normalized === "dompierre" || normalized === "carrierededompierre") return "carrierededompierre";
-      return normalized;
+      // Variantes réellement saisies dans l'éditeur : « carrière Dompierre »,
+      // « carrière de Dompierre », « carrières de Limont-Fontaine », ACBS, etc.
+      if (normalized.includes("dompierre")) return "carrierededompierre";
+      if (normalized.includes("limontfontaine") || normalized === "acbs" || normalized === "cbs" || normalized === "carrieresdubassindelasambre") return "carrieredelimontfontaine";
+      return normalized.replace(/^carrieres(?=de)/, "carriere");
     };
     if (names.some((name) => !name)) {
       return Response.json({ error: "Une étape ne contient pas de lieu." }, { status: 400 });
@@ -240,7 +243,10 @@ export async function POST(request: Request) {
       const isDelivery = stops[nameIndex - 1]?.kind === "Livraison";
       const pointKind = isDepot ? "Dépôt" : String(stops[nameIndex - 1]?.kind || "Étape");
       const pointOverride = mapPoints.find((point: any) =>
-        point.kind === pointKind && normalizePointName(point.name) === normalizePointName(name)
+        point.kind === pointKind && (
+          pointKind === "Dépôt" ||
+          normalizePointName(point.name) === normalizePointName(name)
+        )
       );
       // Un point de dépôt ou de chargement déjà corrigé par l'administrateur
       // est une source fiable : ne pas relancer Nominatim pour ce lieu.
@@ -407,7 +413,7 @@ export async function POST(request: Request) {
       depot: {
         name: DEPOT,
         coordinate: coordinates[0],
-        geofenceRadiusMeters: mapPoints.find((point: any) => point.kind === "Dépôt" && normalizePointName(point.name) === normalizePointName(DEPOT))?.radius_m ?? 500,
+        geofenceRadiusMeters: mapPoints.find((point: any) => point.kind === "Dépôt")?.radius_m ?? 500,
       },
       stops: stops.map((stop, index) => ({
         kind: stop.kind || "Étape",
