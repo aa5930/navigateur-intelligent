@@ -7,6 +7,8 @@ const DEPOT = "87 Rue de Vieux-Mesnil, 59330 Boussières-sur-Sambre, France";
 
 const geocodeCacheGlobal = new Map<string, [number, number]>();
 const geofenceRadiusCache = new Map<string, number>();
+type GeofenceGeoJSON = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
+const geofenceGeometryCache = new Map<string, GeofenceGeoJSON>();
 let nominatimQueue: Promise<void> = Promise.resolve();
 let lastNominatimRequestAt = 0;
 
@@ -14,9 +16,9 @@ const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function searchNominatim(query: string) {
   const cached = geocodeCacheGlobal.get(query.toLowerCase());
-  if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(query.toLowerCase()) ?? 50 };
+  if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(query.toLowerCase()) ?? 50, geofenceGeoJSON: geofenceGeometryCache.get(query.toLowerCase()) };
 
-  const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string; geofenceRadiusMeters?: number } | null> => {
+  const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null> => {
     const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
     if (wait) await waitMs(wait);
     let response: Response | null = null;
@@ -26,7 +28,7 @@ async function searchNominatim(query: string) {
       lastNominatimRequestAt = Date.now();
       try {
         response = await fetch(
-          "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(query),
+          "https://nominatim.openstreetmap.org/search?format=jsonv2&polygon_geojson=1&addressdetails=1&limit=1&q=" + encodeURIComponent(query),
           {
             cache: "no-store",
             headers: {
@@ -80,7 +82,12 @@ async function searchNominatim(query: string) {
         radiusMeters = Math.max(50, Math.min(15000, Math.ceil(halfDiagonal + 100)));
       }
       geofenceRadiusCache.set(query.toLowerCase(), radiusMeters);
-      return { ...(results[0] as { lon: string; lat: string }), geofenceRadiusMeters: radiusMeters };
+      const rawGeometry = results[0].geojson;
+      const geofenceGeoJSON = rawGeometry && (rawGeometry.type === "Polygon" || rawGeometry.type === "MultiPolygon")
+        ? rawGeometry as GeofenceGeoJSON
+        : undefined;
+      if (geofenceGeoJSON) geofenceGeometryCache.set(query.toLowerCase(), geofenceGeoJSON);
+      return { ...(results[0] as { lon: string; lat: string }), geofenceRadiusMeters: radiusMeters, geofenceGeoJSON };
     }
     return null;
   });
@@ -174,6 +181,7 @@ export async function POST(request: Request) {
 
     const coordinates: [number, number][] = [];
     const geofenceRadii: number[] = [];
+    const geofenceGeometries: (GeofenceGeoJSON | null)[] = [];
     const geocodeCache = new Map<string, [number, number]>();
     for (const name of names) {
       const normalized = name.toLowerCase();
@@ -181,6 +189,7 @@ export async function POST(request: Request) {
       if (cachedCoordinate) {
         coordinates.push(cachedCoordinate);
         geofenceRadii.push(geofenceRadiusCache.get(normalized) ?? 50);
+        geofenceGeometries.push(geofenceGeometryCache.get(normalized) ?? null);
         continue;
       }
       const placeAliases: Record<string, string> = {
@@ -251,7 +260,7 @@ export async function POST(request: Request) {
         ? "Limont-Fontaine, Nord, France"
         : "";
       const candidates = [query, fallbackQuery].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
-      let found: { lon: string; lat: string; geofenceRadiusMeters?: number } | null = null;
+      let found: { lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null = null;
       for (const candidate of candidates) {
         const result = await searchNominatim(candidate);
         if (result) {
@@ -264,10 +273,15 @@ export async function POST(request: Request) {
       const geofenceRadius = found.geofenceRadiusMeters ?? geofenceRadiusCache.get(candidates[0].toLowerCase()) ?? 50;
       coordinates.push(coordinate);
       geofenceRadii.push(geofenceRadius);
+      geofenceGeometries.push(found.geofenceGeoJSON ?? null);
       geocodeCache.set(normalized, coordinate);
       geocodeCacheGlobal.set(candidates[0].toLowerCase(), coordinate);
       geofenceRadiusCache.set(normalized, geofenceRadius);
       geofenceRadiusCache.set(candidates[0].toLowerCase(), geofenceRadius);
+      if (found.geofenceGeoJSON) {
+        geofenceGeometryCache.set(normalized, found.geofenceGeoJSON);
+        geofenceGeometryCache.set(candidates[0].toLowerCase(), found.geofenceGeoJSON);
+      }
     }
 
     const coordString = coordinates.map(([lon, lat]) => lon + "," + lat).join(";");
@@ -309,6 +323,7 @@ export async function POST(request: Request) {
         place: stop.place,
         coordinate: coordinates[index + 1],
         geofenceRadiusMeters: geofenceRadii[index + 1] ?? 50,
+        geofenceGeoJSON: geofenceGeometries[index + 1] ?? null,
       })),
       geometry: route.geometry.coordinates,
       distanceKm: Math.round(route.distance / 100) / 10,
