@@ -78,7 +78,7 @@ async function searchNominatim(query: string, communeBoundary = false) {
     }
     const results = await response.json();
     if (Array.isArray(results) && results[0]) {
-      const cleanName = (value: string) => value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const cleanName = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
       const wantedName = cleanName(query.split(",")[0].trim());
       const isPolygon = (item: any) => item?.geojson && (item.geojson.type === "Polygon" || item.geojson.type === "MultiPolygon");
       const inSupportedCountry = (item: any) => ["fr", "be"].includes(String(item?.address?.country_code || "").toLowerCase());
