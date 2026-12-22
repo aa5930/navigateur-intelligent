@@ -411,6 +411,8 @@ export default function Home() {
             setTrafficIncidentMessage((current) => current + " · Notification non envoyée : " + (pushResult.error || "erreur du service push") + ".");
           } else if (pushResult.sent > 0) {
             setTrafficIncidentMessage((current) => current + " · Notification envoyée sur " + pushResult.sent + " appareil(s).");
+          } else if (pushResult.failed > 0) {
+            setTrafficIncidentMessage((current) => current + " · Échec de livraison push (" + pushResult.failed + " appareil(s), code " + (pushResult.statusCode ?? "inconnu") + "). Réactive les notifications dans Paramètres.");
           } else {
             setTrafficIncidentMessage((current) => current + " · Aucun appareil inscrit n’a reçu la notification. Vérifie les notifications dans Paramètres.");
           }
