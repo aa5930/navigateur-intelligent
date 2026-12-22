@@ -13,7 +13,7 @@ type ParsedPlan = { day: string; departure: string; origin: string; missions: st
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 type RoutePreview = {
   depot: { name: string; coordinate: [number, number] };
-  stops: { kind: string; place: string; coordinate: [number, number] }[];
+  stops: { kind: string; place: string; coordinate: [number, number]; geofenceRadiusMeters?: number }[];
   geometry: [number, number][];
   distanceKm: number;
   durationMinutes: number;
@@ -261,7 +261,7 @@ export default function Home() {
 
   const routeMarkers = useMemo(() => routePreview ? [
     { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.depot.coordinate },
-    ...routePreview.stops.map((stop) => ({ name: stop.place, kind: stop.kind, coordinate: stop.coordinate })),
+    ...routePreview.stops.map((stop) => ({ name: stop.place, kind: stop.kind, coordinate: stop.coordinate, geofenceRadiusMeters: stop.geofenceRadiusMeters })),
   ] : [], [routePreview]);
 
   const mapsUrl = useMemo(() => {
