@@ -141,14 +141,15 @@ export default function RouteMap({
               },
             }).addTo(activeMap);
           }
-        } else if (!isDepot && marker.kind === "Chargement") {
+        } else if (isDepot || marker.kind === "Chargement") {
+          const zoneColor = isDepot ? "#a8f078" : "#70c8ff";
           L.circle([lat, lon], {
-            radius: marker.geofenceRadiusMeters ?? 100,
-            color: "#70c8ff",
-            weight: 1.5,
+            radius: marker.geofenceRadiusMeters ?? (isDepot ? 500 : 100),
+            color: zoneColor,
+            weight: 1.8,
             dashArray: "5 7",
-            fillColor: "#70c8ff",
-            fillOpacity: 0.045,
+            fillColor: zoneColor,
+            fillOpacity: 0.07,
           }).addTo(activeMap);
         }
         // Les marqueurs restent réservés au dépôt et aux lieux de chargement.
@@ -162,7 +163,7 @@ export default function RouteMap({
           }).addTo(activeMap);
           circle.bindPopup(
             "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
-              + (!isDepot && marker.kind === "Chargement" ? "<br/>Zone GPS autour du point : " + (marker.geofenceRadiusMeters ?? 100) + " m" : !isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
+              + (isDepot || marker.kind === "Chargement" ? "<br/>Rayon GPS enregistré : " + (marker.geofenceRadiusMeters ?? (isDepot ? 500 : 100)) + " m" : marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : ""),
           );
         }
       });
