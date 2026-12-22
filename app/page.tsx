@@ -39,6 +39,77 @@ type TrafficIncident = {
 
 const DEPOT_ADDRESS = "87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France";
 
+/**
+ * Réduit uniquement la géométrie transmise à l'analyse trafic.
+ * L'aperçu et la navigation conservent le tracé OSRM complet.
+ * La simplification de Douglas-Peucker limite l'écart au tracé réel.
+ */
+function simplifyTrafficGeometry(
+  points: [number, number][],
+  maxPoints = 18000,
+): [number, number][] {
+  if (points.length <= maxPoints) return points;
+
+  const simplify = (toleranceMeters: number): [number, number][] => {
+    const keep = new Uint8Array(points.length);
+    keep[0] = 1;
+    keep[points.length - 1] = 1;
+    const stack: [number, number][] = [[0, points.length - 1]];
+
+    while (stack.length) {
+      const [startIndex, endIndex] = stack.pop()!;
+      const start = points[startIndex];
+      const end = points[endIndex];
+      const latitude = ((start[1] + end[1]) / 2) * Math.PI / 180;
+      const scaleX = 111320 * Math.cos(latitude);
+      const scaleY = 110540;
+      const ax = start[0] * scaleX;
+      const ay = start[1] * scaleY;
+      const bx = end[0] * scaleX;
+      const by = end[1] * scaleY;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lengthSquared = dx * dx + dy * dy;
+      let farthestDistance = toleranceMeters;
+      let farthestIndex = -1;
+
+      for (let index = startIndex + 1; index < endIndex; index++) {
+        const point = points[index];
+        const px = point[0] * scaleX;
+        const py = point[1] * scaleY;
+        const t = lengthSquared
+          ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSquared))
+          : 0;
+        const distance = Math.hypot(px - ax - t * dx, py - ay - t * dy);
+        if (distance > farthestDistance) {
+          farthestDistance = distance;
+          farthestIndex = index;
+        }
+      }
+
+      if (farthestIndex !== -1) {
+        keep[farthestIndex] = 1;
+        stack.push([startIndex, farthestIndex], [farthestIndex, endIndex]);
+      }
+    }
+
+    return points.filter((_, index) => keep[index] === 1);
+  };
+
+  // Tolérance progressive, toujours limitée à 20 m pour rester fidèle aux routes.
+  for (const tolerance of [5, 10, 15, 20]) {
+    const reduced = simplify(tolerance);
+    if (reduced.length <= maxPoints) return reduced;
+  }
+
+  // Secours pour les tracés exceptionnellement denses : échantillonnage régulier,
+  // en conservant impérativement le premier et le dernier point.
+  return Array.from({ length: maxPoints }, (_, index) => {
+    const sourceIndex = Math.round(index * (points.length - 1) / (maxPoints - 1));
+    return points[sourceIndex];
+  });
+}
+
 function normalizePlace(value: string): string {
   const clean = value.replace(/[().,;]+$/g, "").trim();
   if (/^(st[\s-]*amand|saint[\s-]*amand)$/i.test(clean)) return "Saint-Amand";
@@ -373,7 +444,23 @@ export default function Home() {
   async function analyzeRouteTraffic(geometry: [number, number][]) {
     setTrafficIncidents([]);
     setTrafficIncidentStatus("loading");
-    setTrafficIncidentMessage("Le serveur contrôle actuellement les bouchons et les incidents sur ton itinéraire…");
+
+    if (!Array.isArray(geometry) || geometry.length < 2 || geometry.some((point) =>
+      !Array.isArray(point) || point.length < 2 ||
+      !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1])) ||
+      Math.abs(Number(point[0])) > 180 || Math.abs(Number(point[1])) > 90
+    )) {
+      setTrafficIncidentStatus("error");
+      setTrafficIncidentMessage("Le calcul du trajet n’a pas fourni un tracé GPS exploitable. Recalcule l’aperçu du trajet avant de relancer le trafic.");
+      return;
+    }
+
+    const trafficGeometry = simplifyTrafficGeometry(geometry);
+    setTrafficIncidentMessage(
+      trafficGeometry.length < geometry.length
+        ? "Le tracé est automatiquement optimisé pour l’analyse. Le serveur contrôle les bouchons et les incidents sur ton itinéraire…"
+        : "Le serveur contrôle actuellement les bouchons et les incidents sur ton itinéraire…"
+    );
     const supabase = getSupabaseBrowserClient();
     const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
     if (!session?.user) {
@@ -395,7 +482,7 @@ export default function Home() {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
           cache: "no-store",
-          body: JSON.stringify({ geometry }),
+          body: JSON.stringify({ geometry: trafficGeometry }),
         });
         const parsed = await incidentResponse.json().catch(() => ({}));
         if (!incidentResponse.ok) {
