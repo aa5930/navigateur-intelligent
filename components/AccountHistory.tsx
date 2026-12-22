@@ -244,7 +244,7 @@ export default function AccountHistory({
       if (authMode === "signup") {
         const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: window.location.origin } });
         if (error) throw error;
-        if (!data.session) { setMessage("Compte créé. Vérifie ta boîte mail pour confirmer ton adresse, puis connecte-toi."); setAuthMode("login"); setPassword(""); setConfirmPassword(""); }
+        if (!data.session) { setMessage("Compte créé. Connecte-toi avec ton adresse e-mail et ton mot de passe."); setAuthMode("login"); setPassword(""); setConfirmPassword(""); }
         else setMessage("Compte créé et connexion effectuée.");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
@@ -300,7 +300,7 @@ export default function AccountHistory({
           <label>Mot de passe<input type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>
           {authMode === "signup" && <label>Confirmer le mot de passe<input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} minLength={8} required /></label>}
           <button type="submit" className="account-google" disabled={busy}>{busy ? "Patiente…" : authMode === "login" ? "Se connecter" : "Créer mon compte"}</button>
-          {authMode === "signup" && <small>Un e-mail de confirmation pourra être envoyé selon les réglages du service.</small>}
+          {authMode === "signup" && <small>L’adresse e-mail sert d’identifiant. Aucun lien de validation n’est demandé.</small>}
         </form>
       ))}
 
