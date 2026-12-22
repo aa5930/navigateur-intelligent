@@ -69,6 +69,29 @@ export default function PushNotifications() {
     }
   }
 
+  async function sendTest() {
+    const supabase = getSupabaseBrowserClient();
+    setBusy(true);
+    setMessage("");
+    try {
+      const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
+      if (!session) throw new Error("Connecte-toi à ton compte pour tester les notifications.");
+      const response = await fetch("/api/push/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+        body: JSON.stringify({ eventType: "test", title: "Test des notifications", body: "Parfait ! Les notifications de Trajet arrivent bien sur cet appareil." }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "L’envoi du test a échoué.");
+      if (data.sent > 0) setMessage("Notification de test envoyée. Vérifie ton téléphone.");
+      else setMessage("Aucun appareil inscrit n’a reçu le test. Réactive les notifications sur cet appareil.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Impossible d’envoyer le test.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function disable() {
     setBusy(true);
     setMessage("");
@@ -103,9 +126,12 @@ export default function PushNotifications() {
         <p>{!supported ? "Les notifications push ne sont pas prises en charge par ce navigateur." : active ? "Cet appareil est inscrit pour recevoir les alertes." : "Autorise les notifications pour recevoir les informations importantes de tes tournées."}</p>
       </div>
       {supported && (
-        <button type="button" className={active ? "account-secondary" : "account-google"} onClick={active ? disable : enable} disabled={busy || permission === "denied"}>
-          {busy ? "Patiente…" : active ? "Désactiver" : "Activer les notifications"}
-        </button>
+        <div className="push-actions">
+          <button type="button" className={active ? "account-secondary" : "account-google"} onClick={active ? disable : enable} disabled={busy || permission === "denied"}>
+            {busy ? "Patiente…" : active ? "Désactiver" : "Activer les notifications"}
+          </button>
+          {active && <button type="button" className="account-secondary" onClick={sendTest} disabled={busy}>Envoyer un test</button>}
+        </div>
       )}
       {permission === "denied" && <p className="push-message">Les notifications sont bloquées dans les réglages du navigateur.</p>}
       {message && <p className="push-message" role="status">{message}</p>}
