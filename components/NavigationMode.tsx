@@ -29,7 +29,7 @@ const TRAFFIC_REROUTE_DELAY_MINUTES = 15;
 function getPreferredTrafficVoice(voices: SpeechSynthesisVoice[]) {
   const frenchVoices = voices.filter((voice) => voice.lang.toLowerCase().startsWith("fr"));
   const isAmelieCanadian = (voice: SpeechSynthesisVoice) => {
-    const normalizedName = voice.name.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+    const normalizedName = voice.name.toLowerCase().replace(/é/g, "e");
     return normalizedName.includes("amelie") && voice.lang.toLowerCase().startsWith("fr-ca");
   };
   return frenchVoices.find(isAmelieCanadian)
