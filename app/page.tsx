@@ -5,6 +5,7 @@ import Tesseract from "tesseract.js";
 import RouteMap from "@/components/RouteMap";
 import NavigationMode from "@/components/NavigationMode";
 import AccountHistory from "@/components/AccountHistory";
+import PushNotifications from "@/components/PushNotifications";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Stop = { id: string; name: string };
@@ -226,6 +227,18 @@ export default function Home() {
           },
           body: JSON.stringify({ eventType: "tour_completed", title: "Tournée terminée" }),
         }).catch(() => undefined);
+        await fetch("/api/push/send", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            eventType: "tour_completed",
+            title: "Tournée terminée",
+            body: "Toutes les étapes de ta tournée ont été validées.",
+          }),
+        }).catch(() => undefined);
       }
     }
   }, [savedTourId]);
@@ -418,6 +431,7 @@ export default function Home() {
         routeSaveToken={routeSaveToken}
         onSavedTourIdChange={setSavedTourId}
       />
+      <PushNotifications />
 
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> VOTRE ROUTE, PLUS SIMPLE</div>
