@@ -40,7 +40,7 @@ export async function POST(request: Request) {
       await webpush.sendNotification(row.subscription, JSON.stringify({
         title,
         body: message,
-        tag: eventType,
+        tag: eventType + "-" + Date.now(),
         url: "/",
       }));
       sent += 1;
