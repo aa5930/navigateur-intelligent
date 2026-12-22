@@ -524,11 +524,15 @@ export default function NavigationMode({
             increase + description + delay + " · " + (first.severity || "niveau non précisé") + extra,
           );
         } else {
-          speakTrafficText(
-            incidents.length > 0
-              ? "Aucun changement sur les bouchons actuels."
-              : "Aucun changement : aucun bouchon n'est détecté sur le parcours.",
-          );
+          if (announceRerouteAdvice) {
+            speakTrafficText("Il y a beaucoup de bouchons sur votre parcours. Un itinéraire alternatif est à envisager. Demandez à votre passager de le vérifier ou arrêtez-vous en sécurité avant de modifier la navigation.");
+          } else {
+            speakTrafficText(
+              incidents.length > 0
+                ? "Aucun changement sur les bouchons actuels."
+                : "Aucun changement : aucun bouchon n'est détecté sur le parcours.",
+            );
+          }
           setTrafficMonitorStatus("Surveillance active · " + incidents.length + " perturbation(s) suivie(s) · contrôle actualisé.");
         }
       } catch (error) {
