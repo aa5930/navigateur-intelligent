@@ -14,9 +14,10 @@ let lastNominatimRequestAt = 0;
 
 const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function searchNominatim(query: string) {
-  const cached = geocodeCacheGlobal.get(query.toLowerCase());
-  if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(query.toLowerCase()) ?? 50, geofenceGeoJSON: geofenceGeometryCache.get(query.toLowerCase()) };
+async function searchNominatim(query: string, communeBoundary = false) {
+  const cacheKey = query.toLowerCase() + (communeBoundary ? "|commune" : "|place");
+  const cached = geocodeCacheGlobal.get(cacheKey);
+  if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(cacheKey) ?? 50, geofenceGeoJSON: geofenceGeometryCache.get(cacheKey) };
 
   const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null> => {
     const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
@@ -27,8 +28,16 @@ async function searchNominatim(query: string) {
     for (let attempt = 0; attempt < 3; attempt++) {
       lastNominatimRequestAt = Date.now();
       try {
+        const params = new URLSearchParams({
+          format: "jsonv2",
+          polygon_geojson: "1",
+          addressdetails: "1",
+          limit: communeBoundary ? "10" : "1",
+          q: query,
+          ...(communeBoundary ? { countrycodes: "fr,be" } : {}),
+        });
         response = await fetch(
-          "https://nominatim.openstreetmap.org/search?format=jsonv2&polygon_geojson=1&addressdetails=1&limit=1&q=" + encodeURIComponent(query),
+          "https://nominatim.openstreetmap.org/search?" + params.toString(),
           {
             cache: "no-store",
             headers: {
@@ -69,9 +78,21 @@ async function searchNominatim(query: string) {
     }
     const results = await response.json();
     if (Array.isArray(results) && results[0]) {
-      const coordinate: [number, number] = [Number(results[0].lon), Number(results[0].lat)];
-      geocodeCacheGlobal.set(query.toLowerCase(), coordinate);
-      const bounds = Array.isArray(results[0].boundingbox) ? results[0].boundingbox.map(Number) : null;
+      const cleanName = (value: string) => value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const wantedName = cleanName(query.split(",")[0].trim());
+      const isPolygon = (item: any) => item?.geojson && (item.geojson.type === "Polygon" || item.geojson.type === "MultiPolygon");
+      const inSupportedCountry = (item: any) => ["fr", "be"].includes(String(item?.address?.country_code || "").toLowerCase());
+      const exactBoundary = communeBoundary ? results.find((item: any) =>
+        item.category === "boundary" && item.type === "administrative" && isPolygon(item) &&
+        inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
+      ) : undefined;
+      const exactPolygon = communeBoundary ? results.find((item: any) =>
+        isPolygon(item) && inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
+      ) : undefined;
+      const selected = exactBoundary || exactPolygon || results[0];
+      const coordinate: [number, number] = [Number(selected.lon), Number(selected.lat)];
+      geocodeCacheGlobal.set(cacheKey, coordinate);
+      const bounds = Array.isArray(selected.boundingbox) ? selected.boundingbox.map(Number) : null;
       let radiusMeters = 50;
       if (bounds?.length === 4 && bounds.every(Number.isFinite)) {
         const [south, north, west, east] = bounds;
@@ -81,13 +102,13 @@ async function searchNominatim(query: string) {
         const halfDiagonal = Math.hypot(latDistance, lonDistance) / 2;
         radiusMeters = Math.max(50, Math.min(15000, Math.ceil(halfDiagonal + 100)));
       }
-      geofenceRadiusCache.set(query.toLowerCase(), radiusMeters);
-      const rawGeometry = results[0].geojson;
+      geofenceRadiusCache.set(cacheKey, radiusMeters);
+      const rawGeometry = selected.geojson;
       const geofenceGeoJSON = rawGeometry && (rawGeometry.type === "Polygon" || rawGeometry.type === "MultiPolygon")
         ? rawGeometry as GeofenceGeoJSON
         : undefined;
-      if (geofenceGeoJSON) geofenceGeometryCache.set(query.toLowerCase(), geofenceGeoJSON);
-      return { ...(results[0] as { lon: string; lat: string }), geofenceRadiusMeters: radiusMeters, geofenceGeoJSON };
+      if (geofenceGeoJSON) geofenceGeometryCache.set(cacheKey, geofenceGeoJSON);
+      return { ...(selected as { lon: string; lat: string }), geofenceRadiusMeters: radiusMeters, geofenceGeoJSON };
     }
     return null;
   });
@@ -183,13 +204,17 @@ export async function POST(request: Request) {
     const geofenceRadii: number[] = [];
     const geofenceGeometries: (GeofenceGeoJSON | null)[] = [];
     const geocodeCache = new Map<string, [number, number]>();
-    for (const name of names) {
+    for (let nameIndex = 0; nameIndex < names.length; nameIndex++) {
+      const name = names[nameIndex];
       const normalized = name.toLowerCase();
-      const cachedCoordinate = geocodeCache.get(normalized);
+      const isDepot = nameIndex === 0;
+      const isDelivery = stops[nameIndex - 1]?.kind === "Livraison";
+      const cacheKey = normalized + (isDelivery ? "|commune" : "|place");
+      const cachedCoordinate = geocodeCache.get(cacheKey);
       if (cachedCoordinate) {
         coordinates.push(cachedCoordinate);
-        geofenceRadii.push(geofenceRadiusCache.get(normalized) ?? 50);
-        geofenceGeometries.push(geofenceGeometryCache.get(normalized) ?? null);
+        geofenceRadii.push(geofenceRadiusCache.get(cacheKey) ?? 50);
+        geofenceGeometries.push(geofenceGeometryCache.get(cacheKey) ?? null);
         continue;
       }
       const placeAliases: Record<string, string> = {
@@ -259,8 +284,7 @@ export async function POST(request: Request) {
         "nexstone — carrière de lihons (80320)": "Lihons, Somme, France",
         "nexstone — carrière du tillet (60660)": "Cires-lès-Mello, Oise, France",
       };
-      const isDepot = name === DEPOT;
-      const query = isDepot ? DEPOT : (placeAliases[normalized] || name + ", Nord, France");
+      const query = isDepot ? DEPOT : (placeAliases[normalized] || (isDelivery ? name : name + ", Nord, France"));
       const fallbackQueries = isDepot
         ? [
             "DISPO TRANS, 87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France",
@@ -279,7 +303,7 @@ export async function POST(request: Request) {
       const candidates = [query, ...fallbackQueries].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
       let found: { lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null = null;
       for (const candidate of candidates) {
-        const result = await searchNominatim(candidate);
+        const result = await searchNominatim(candidate, isDelivery);
         if (result) {
           found = result;
           break;
@@ -291,14 +315,10 @@ export async function POST(request: Request) {
       coordinates.push(coordinate);
       geofenceRadii.push(geofenceRadius);
       geofenceGeometries.push(found.geofenceGeoJSON ?? null);
-      geocodeCache.set(normalized, coordinate);
-      geocodeCacheGlobal.set(candidates[0].toLowerCase(), coordinate);
-      geofenceRadiusCache.set(normalized, geofenceRadius);
-      geofenceRadiusCache.set(candidates[0].toLowerCase(), geofenceRadius);
-      if (found.geofenceGeoJSON) {
-        geofenceGeometryCache.set(normalized, found.geofenceGeoJSON);
-        geofenceGeometryCache.set(candidates[0].toLowerCase(), found.geofenceGeoJSON);
-      }
+      geocodeCache.set(cacheKey, coordinate);
+      geocodeCacheGlobal.set(cacheKey, coordinate);
+      geofenceRadiusCache.set(cacheKey, geofenceRadius);
+      if (found.geofenceGeoJSON) geofenceGeometryCache.set(cacheKey, found.geofenceGeoJSON);
     }
 
     const coordString = coordinates.map(([lon, lat]) => lon + "," + lat).join(";");
