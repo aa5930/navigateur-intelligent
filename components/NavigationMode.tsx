@@ -462,7 +462,7 @@ export default function NavigationMode({
       {currentStep && (
         <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
           <strong>{insideDeliveryZone ? (isDepotStep ? "À proximité du dépôt" : "À proximité du repère de livraison") : (isDepotStep ? "Repère du dépôt non atteint" : "En approche de l’étape")}</strong>
-          <span>{isDeliveryStep && !currentDeliveryMarker?.geofenceGeoJSON ? "Contour communal indisponible — validation automatique désactivée." : deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : currentDeliveryMarker?.geofenceGeoJSON ? "Contour géographique OpenStreetMap : " + currentStep.place : "Zone de chargement autour de " + currentStep.place + " · rayon : " + currentZoneRadius + " m") : "Repère cartographique indisponible."}</span>
+          <span>{isDeliveryStep && !currentDeliveryMarker?.geofenceGeoJSON ? "Contour communal indisponible — validation automatique désactivée." : deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de " + currentZoneRadius + " m" : currentDeliveryMarker?.geofenceGeoJSON ? "Contour géographique OpenStreetMap : " + currentStep.place : "Zone de chargement autour de " + currentStep.place + " · rayon : " + currentZoneRadius + " m") : "Repère cartographique indisponible."}</span>
           <small>Pour une livraison, seule la présence dans le contour réel de la commune déclenche le chronomètre. Si le contour manque, la validation automatique est bloquée. Pour un chargement, le rayon du repère reste utilisé. La validation manuelle reste disponible. Ne jamais manipuler l’écran en conduisant.</small>
         </div>
       )}
