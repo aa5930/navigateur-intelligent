@@ -211,6 +211,14 @@ export async function POST(request: Request) {
       return Response.json({ error: "Ajoute entre 1 et 20 étapes pour calculer le parcours." }, { status: 400 });
     }
     const names = [DEPOT, ...stops.map((stop) => String(stop.place || "").trim())];
+    const mapPoints = Array.isArray(body?.mapPoints) ? body.mapPoints.filter((point: any) =>
+      point && ["Dépôt", "Chargement", "Livraison"].includes(point.kind) &&
+      typeof point.name === "string" &&
+      Number.isFinite(Number(point.latitude)) && Number(point.latitude) >= -90 && Number(point.latitude) <= 90 &&
+      Number.isFinite(Number(point.longitude)) && Number(point.longitude) >= -180 && Number(point.longitude) <= 180 &&
+      Number.isFinite(Number(point.radius_m)) && Number(point.radius_m) >= 10 && Number(point.radius_m) <= 20000
+    ) : [];
+    const normalizePointName = (value: string) => value.normalize("NFD").replace(/\\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
     if (names.some((name) => !name)) {
       return Response.json({ error: "Une étape ne contient pas de lieu." }, { status: 400 });
     }
@@ -224,6 +232,10 @@ export async function POST(request: Request) {
       const normalized = name.toLowerCase();
       const isDepot = nameIndex === 0;
       const isDelivery = stops[nameIndex - 1]?.kind === "Livraison";
+      const pointKind = isDepot ? "Dépôt" : String(stops[nameIndex - 1]?.kind || "Étape");
+      const pointOverride = mapPoints.find((point: any) =>
+        point.kind === pointKind && normalizePointName(point.name) === normalizePointName(name)
+      );
       const cacheKey = normalized + (isDelivery ? "|commune" : "|place");
       const cachedCoordinate = geocodeCache.get(cacheKey);
       if (cachedCoordinate) {
@@ -325,8 +337,12 @@ export async function POST(request: Request) {
         }
       }
       if (!found) throw new Error("Lieu introuvable : " + name + ". Vérifie son orthographe ou précise la commune.");
-      const coordinate: [number, number] = [Number(found.lon), Number(found.lat)];
-      const geofenceRadius = found.geofenceRadiusMeters ?? geofenceRadiusCache.get(candidates[0].toLowerCase()) ?? 50;
+      const coordinate: [number, number] = pointOverride
+        ? [Number(pointOverride.longitude), Number(pointOverride.latitude)]
+        : [Number(found.lon), Number(found.lat)];
+      const geofenceRadius = pointOverride
+        ? Number(pointOverride.radius_m)
+        : found.geofenceRadiusMeters ?? geofenceRadiusCache.get(candidates[0].toLowerCase()) ?? 50;
       coordinates.push(coordinate);
       geofenceRadii.push(geofenceRadius);
       geofenceGeometries.push(found.geofenceGeoJSON ?? null);
