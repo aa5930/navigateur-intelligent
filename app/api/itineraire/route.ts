@@ -218,7 +218,7 @@ export async function POST(request: Request) {
       Number.isFinite(Number(point.longitude)) && Number(point.longitude) >= -180 && Number(point.longitude) <= 180 &&
       Number.isFinite(Number(point.radius_m)) && Number(point.radius_m) >= 10 && Number(point.radius_m) <= 20000
     ) : [];
-    const normalizePointName = (value: string) => value.normalize("NFD").replace(/\\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const normalizePointName = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
     if (names.some((name) => !name)) {
       return Response.json({ error: "Une étape ne contient pas de lieu." }, { status: 400 });
     }
