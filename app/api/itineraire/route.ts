@@ -7,130 +7,180 @@ type InputStop = { kind?: string; place: string };
 
 const DEPOT = "87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France";
 
-const geocodeCacheGlobal = new Map<string, [number, number]>();
-const geofenceRadiusCache = new Map<string, number>();
-type GeofenceGeoJSON = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
-const geofenceGeometryCache = new Map<string, GeofenceGeoJSON>();
-let nominatimQueue: Promise<void> = Promise.resolve();
-let lastNominatimRequestAt = 0;
+type GeocodeResult = {
+  lon: string;
+  lat: string;
+  geofenceRadiusMeters?: number;
+  geofenceGeoJSON?: GeofenceGeoJSON;
+};
 
-const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const geocodeCacheGlobal = new Map<string, GeocodeResult>();
 
-async function searchNominatim(query: string, communeBoundary = false) {
+const cleanPlaceName = (value: string) =>
+  value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function radiusFromGeometry(geometry?: GeofenceGeoJSON) {
+  if (!geometry) return 50;
+  const points: [number, number][] = [];
+  const collect = (value: any) => {
+    if (!Array.isArray(value)) return;
+    if (value.length >= 2 && typeof value[0] === "number" && typeof value[1] === "number") {
+      points.push([value[0], value[1]]);
+      return;
+    }
+    for (const child of value) collect(child);
+  };
+  collect(geometry.coordinates);
+  if (!points.length) return 50;
+  const lons = points.map((point) => point[0]);
+  const lats = points.map((point) => point[1]);
+  const south = Math.min(...lats), north = Math.max(...lats);
+  const west = Math.min(...lons), east = Math.max(...lons);
+  const middleLat = (south + north) / 2;
+  const latDistance = (north - south) * 110540;
+  const lonDistance = (east - west) * 111320 * Math.cos(middleLat * Math.PI / 180);
+  return Math.max(50, Math.min(15000, Math.ceil(Math.hypot(latDistance, lonDistance) / 2 + 100)));
+}
+
+async function searchBelgianDelivery(query: string) {
+  const params = new URLSearchParams({
+    format: "jsonv2",
+    polygon_geojson: "1",
+    addressdetails: "1",
+    limit: "5",
+    countrycodes: "be",
+    q: query,
+  });
+  const response = await fetch("https://nominatim.openstreetmap.org/search?" + params.toString(), {
+    cache: "no-store",
+    headers: {
+      "User-Agent": "NavigateurIntelligentRoute/1.0",
+      "Accept-Language": "fr",
+    },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw new Error("Le contour de cette commune belge n’a pas pu être récupéré (" + response.status + ").");
+  const results = await response.json();
+  const selected = Array.isArray(results)
+    ? results.find((item: any) => item?.geojson && (item.geojson.type === "Polygon" || item.geojson.type === "MultiPolygon"))
+    : null;
+  if (!selected) throw new Error("Le contour administratif de la commune belge est introuvable.");
+  const geometry = selected.geojson as GeofenceGeoJSON;
+  return {
+    lon: String(selected.lon),
+    lat: String(selected.lat),
+    geofenceRadiusMeters: radiusFromGeometry(geometry),
+    geofenceGeoJSON: geometry,
+  } satisfies GeocodeResult;
+}
+
+async function searchPlace(query: string, communeBoundary = false): Promise<GeocodeResult | null> {
   const cacheKey = query.toLowerCase() + (communeBoundary ? "|commune" : "|place");
   const cached = geocodeCacheGlobal.get(cacheKey);
-  if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(cacheKey) ?? 50, geofenceGeoJSON: geofenceGeometryCache.get(cacheKey) };
+  if (cached) return cached;
 
-  const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null> => {
-    const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
-    if (wait) await waitMs(wait);
-    let response: Response | null = null;
-    let lastNetworkError: unknown = null;
+  const apiKey = process.env.TOMTOM_API_KEY;
+  if (!apiKey) throw new Error("La clé du service de recherche TomTom n’est pas configurée sur le serveur.");
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      lastNominatimRequestAt = Date.now();
-      try {
-        const params = new URLSearchParams({
-          format: "jsonv2",
-          polygon_geojson: "1",
-          addressdetails: "1",
-          limit: communeBoundary ? "10" : "1",
-          q: query,
-          ...(communeBoundary ? { countrycodes: "fr,be" } : {}),
-        });
-        response = await fetch(
-          "https://nominatim.openstreetmap.org/search?" + params.toString(),
-          {
-            cache: "no-store",
-            headers: {
-              "User-Agent": "TrajetOpenRoutePreview/1.1",
-              "Accept-Language": "fr",
-            },
-            signal: AbortSignal.timeout(15000),
-          },
-        );
-      } catch (error) {
-        lastNetworkError = error;
-        if (attempt === 2) {
-          throw new Error("La recherche d'adresses est momentanément inaccessible. Vérifie ta connexion et réessaie dans une minute.");
-        }
-        await waitMs(1500 * (attempt + 1));
-        continue;
-      }
-
-      if (response.ok) break;
-      if (response.status !== 429 && response.status < 500) {
-        throw new Error("Le service de recherche de lieux a refusé la requête (" + response.status + ").");
-      }
-      if (attempt === 2) {
-        throw new Error("Le service de recherche de lieux est temporairement saturé. Réessaie dans une minute.");
-      }
-      const retryAfter = Number(response.headers.get("retry-after"));
-      const delay = Number.isFinite(retryAfter) && retryAfter > 0
-        ? Math.min(retryAfter * 1000, 10000)
-        : 2000 * (attempt + 1);
-      await waitMs(delay);
-    }
-
-    if (!response?.ok) {
-      if (lastNetworkError) {
-        throw new Error("La recherche d'adresses n'a pas répondu. Réessaie dans une minute.");
-      }
-      throw new Error("Le service de recherche de lieux est indisponible.");
-    }
-    const results = await response.json();
-    if (Array.isArray(results) && results[0]) {
-      const cleanName = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const wantedName = cleanName(query.split(",")[0].replace(/\s*\(\d{4,5}\)\s*$/, "").trim());
-      const isPolygon = (item: any) => item?.geojson && (item.geojson.type === "Polygon" || item.geojson.type === "MultiPolygon");
-      const inSupportedCountry = (item: any) => ["fr", "be"].includes(String(item?.address?.country_code || "").toLowerCase());
-      const requestedPostcode = query.match(/\b\d{4,5}\b/)?.[0];
-      const exactNameMatches = communeBoundary ? results.filter((item: any) =>
-        inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
-      ) : [];
-      const contextualMatches = requestedPostcode
-        ? exactNameMatches.filter((item: any) =>
-            cleanName(String(item?.address?.postcode || "")) === requestedPostcode
-          )
-        : exactNameMatches;
-      const uniqueOsmResults = (items: any[]) => [...new Map(
-        items.map((item: any) => [String(item.osm_type || "") + ":" + String(item.osm_id || ""), item])
-      ).values()];
-      const uniqueMatches = uniqueOsmResults(contextualMatches);
-      const boundaryMatches = uniqueMatches.filter((item: any) =>
-        item.category === "boundary" && item.type === "administrative" && isPolygon(item)
-      );
-      // Seul un contour administratif peut servir de géofence de commune.
-      // Un autre polygone (parc, zone, propriété...) ne doit jamais être accepté.
-      // En cas d'homonymes, ne jamais choisir arbitrairement une autre commune.
-      const exactBoundary = boundaryMatches.length === 1 ? boundaryMatches[0] : undefined;
-      const exactPlace = uniqueMatches.length === 1 ? uniqueMatches[0] : undefined;
-      if (communeBoundary && !exactBoundary && !exactPlace) return null;
-      const selected = exactBoundary || exactPlace || results[0];
-      const coordinate: [number, number] = [Number(selected.lon), Number(selected.lat)];
-      geocodeCacheGlobal.set(cacheKey, coordinate);
-      const bounds = Array.isArray(selected.boundingbox) ? selected.boundingbox.map(Number) : null;
-      let radiusMeters = 50;
-      if (bounds?.length === 4 && bounds.every(Number.isFinite)) {
-        const [south, north, west, east] = bounds;
-        const toRad = (value: number) => value * Math.PI / 180;
-        const latDistance = (north - south) * 110540;
-        const lonDistance = (east - west) * 111320 * Math.cos(toRad((north + south) / 2));
-        const halfDiagonal = Math.hypot(latDistance, lonDistance) / 2;
-        radiusMeters = Math.max(50, Math.min(15000, Math.ceil(halfDiagonal + 100)));
-      }
-      geofenceRadiusCache.set(cacheKey, radiusMeters);
-      const rawGeometry = communeBoundary && !exactBoundary ? undefined : selected.geojson;
-      const geofenceGeoJSON = rawGeometry && (rawGeometry.type === "Polygon" || rawGeometry.type === "MultiPolygon")
-        ? rawGeometry as GeofenceGeoJSON
-        : undefined;
-      if (geofenceGeoJSON) geofenceGeometryCache.set(cacheKey, geofenceGeoJSON);
-      return { ...(selected as { lon: string; lat: string }), geofenceRadiusMeters: radiusMeters, geofenceGeoJSON };
-    }
-    return null;
+  const params = new URLSearchParams({
+    query,
+    countryCodesIso2: "FR,BE",
+    maxResults: "5",
   });
-  nominatimQueue = task.then(() => undefined, () => undefined);
-  return task;
+  if (communeBoundary) {
+    params.set("types", "area");
+    params.set("areaTypes", "municipality");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch("https://api.tomtom.com/maps/orbis/places/geocode?" + params.toString(), {
+      cache: "no-store",
+      headers: {
+        "TomTom-Api-Key": apiKey,
+        "TomTom-Api-Version": "2",
+        "Attributes": "results(title,position,address,areaType)",
+        "Accept-Language": "fr-FR",
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new Error("Le service cartographique de recherche ne répond pas. Réessaie dans quelques instants.");
+  }
+
+  if (!response.ok) {
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("TomTom refuse l’accès à la recherche de lieux. Vérifie que la clé serveur autorise le service Geocoding.");
+    }
+    if (response.status === 429) {
+      throw new Error("TomTom limite temporairement les recherches de lieux. Réessaie dans quelques instants.");
+    }
+    throw new Error("Le service de recherche de lieux a répondu avec une erreur (" + response.status + ").");
+  }
+
+  const data = await response.json();
+  const results = Array.isArray(data?.results) ? data.results : [];
+  const selected = results.find((item: any) => {
+    const coordinates = item?.position?.coordinates;
+    return Array.isArray(coordinates) && Number.isFinite(Number(coordinates[0])) && Number.isFinite(Number(coordinates[1]));
+  });
+  if (!selected) return null;
+
+  const coordinates = selected.position.coordinates as [number, number];
+  const countryCode = String(selected.address?.countryCodeIso2 || "").toUpperCase();
+  let geofenceGeoJSON: GeofenceGeoJSON | undefined;
+
+  if (communeBoundary && countryCode === "FR") {
+    const communeName = String(selected.address?.municipality || query.split(",")[0]).trim();
+    const postalCode = String(selected.address?.postalCode || query.match(/\b\d{5}\b/)?.[0] || "").trim();
+    const communeParams = new URLSearchParams({
+      nom: communeName,
+      fields: "nom,code,contour,codesPostaux",
+      format: "json",
+      limit: "10",
+    });
+    if (postalCode) communeParams.set("codePostal", postalCode);
+    let communeResponse: Response;
+    try {
+      communeResponse = await fetch("https://geo.api.gouv.fr/communes?" + communeParams.toString(), {
+        next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      throw new Error("Le service officiel des contours de communes ne répond pas. Réessaie dans quelques instants.");
+    }
+    if (!communeResponse.ok) {
+      throw new Error("Le service officiel des contours de communes a répondu avec une erreur (" + communeResponse.status + ").");
+    }
+    const communes = await communeResponse.json();
+    const exactMatches = (Array.isArray(communes) ? communes : []).filter((item: any) =>
+      cleanPlaceName(String(item?.nom || "")) === cleanPlaceName(communeName)
+    );
+    const postalMatches = postalCode
+      ? exactMatches.filter((item: any) => Array.isArray(item?.codesPostaux) && item.codesPostaux.includes(postalCode))
+      : exactMatches;
+    if (postalMatches.length !== 1) {
+      throw new Error("La commune de livraison n’a pas pu être identifiée sans ambiguïté. Précise son code postal.");
+    }
+    const geometry = postalMatches[0]?.contour;
+    if (!geometry || !["Polygon", "MultiPolygon"].includes(geometry.type)) {
+      throw new Error("Le contour administratif de la commune de livraison est indisponible.");
+    }
+    geofenceGeoJSON = geometry as GeofenceGeoJSON;
+  } else if (communeBoundary && countryCode === "BE") {
+    const belgianResult = await searchBelgianDelivery(query);
+    geocodeCacheGlobal.set(cacheKey, belgianResult);
+    return belgianResult;
+  }
+
+  const result: GeocodeResult = {
+    lon: String(coordinates[0]),
+    lat: String(coordinates[1]),
+    geofenceRadiusMeters: radiusFromGeometry(geofenceGeoJSON),
+    geofenceGeoJSON,
+  };
+  geocodeCacheGlobal.set(cacheKey, result);
+  return result;
 }
 
 type SpeedLimitItem = { road: string; value: string };
@@ -360,7 +410,7 @@ export async function POST(request: Request) {
       const candidates = [query, ...fallbackQueries].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
       let found: { lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null = null;
       for (const candidate of candidates) {
-        const result = await searchNominatim(candidate, isDelivery);
+        const result = await searchPlace(candidate, isDelivery);
         if (result) {
           found = result;
           break;
