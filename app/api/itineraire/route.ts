@@ -82,16 +82,28 @@ async function searchNominatim(query: string, communeBoundary = false) {
       const wantedName = cleanName(query.split(",")[0].replace(/\s*\(\d{4,5}\)\s*$/, "").trim());
       const isPolygon = (item: any) => item?.geojson && (item.geojson.type === "Polygon" || item.geojson.type === "MultiPolygon");
       const inSupportedCountry = (item: any) => ["fr", "be"].includes(String(item?.address?.country_code || "").toLowerCase());
-      const exactBoundary = communeBoundary ? results.find((item: any) =>
-        item.category === "boundary" && item.type === "administrative" && isPolygon(item) &&
+      const requestedPostcode = query.match(/\\b\\d{5}\\b/)?.[0];
+      const exactNameMatches = communeBoundary ? results.filter((item: any) =>
         inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
-      ) : undefined;
-      const exactPolygon = communeBoundary ? results.find((item: any) =>
-        isPolygon(item) && inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
-      ) : undefined;
-      const exactPlace = communeBoundary ? results.find((item: any) =>
-        inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
-      ) : undefined;
+      ) : [];
+      const contextualMatches = requestedPostcode
+        ? exactNameMatches.filter((item: any) =>
+            cleanName(String(item?.address?.postcode || "")) === requestedPostcode
+          )
+        : exactNameMatches;
+      const uniqueOsmResults = (items: any[]) => [...new Map(
+        items.map((item: any) => [String(item.osm_type || "") + ":" + String(item.osm_id || ""), item])
+      ).values()];
+      const uniqueMatches = uniqueOsmResults(contextualMatches);
+      const boundaryMatches = uniqueMatches.filter((item: any) =>
+        item.category === "boundary" && item.type === "administrative" && isPolygon(item)
+      );
+      const polygonMatches = uniqueMatches.filter(isPolygon);
+      // En cas d'homonymes, ne jamais choisir arbitrairement une autre commune.
+      // Un code postal fourni permet de départager les résultats.
+      const exactBoundary = boundaryMatches.length === 1 ? boundaryMatches[0] : undefined;
+      const exactPolygon = polygonMatches.length === 1 ? polygonMatches[0] : undefined;
+      const exactPlace = uniqueMatches.length === 1 ? uniqueMatches[0] : undefined;
       if (communeBoundary && !exactBoundary && !exactPolygon && !exactPlace) return null;
       const selected = exactBoundary || exactPolygon || exactPlace || results[0];
       const coordinate: [number, number] = [Number(selected.lon), Number(selected.lat)];
