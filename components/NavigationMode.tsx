@@ -772,7 +772,6 @@ export default function NavigationMode({
   const timerSpeedAllowed = isDepotStep
     ? movementStatus === "À l’arrêt"
     : (isDeliveryStep || currentStep?.kind === "Chargement") && timerSpeedKmh !== null && timerSpeedKmh <= 10;
-  const timerConditionLabel = isDepotStep ? "arrêt complet" : "vitesse inférieure ou égale à 10 km/h";
   // Les étapes ordinaires peuvent être validées par un passager pendant le déplacement.
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
@@ -1052,7 +1051,7 @@ export default function NavigationMode({
           </div>
           <small>{isDepotStep ? "Le compteur démarre après confirmation d’un arrêt complet dans la zone du dépôt." : "Dans la zone, le compteur démarre à 10 km/h maximum. Au-dessus de 10 km/h, il revient immédiatement à zéro et attend que le camion ralentisse ou s’arrête."} Un signal GPS imprécis ou une sortie de zone annule également le compteur.</small>
           {timerReady && <p className="timer-ready-message">Le délai de {timerDurationLabel} est écoulé : passage automatique à l’étape suivante.</p>}
-          <small>Après {timerDurationLabel} d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante.</small>
+          <small>Après {timerDurationLabel} {isDepotStep ? "d’arrêt complet" : "à 10 km/h maximum dans la zone"}, l’étape passe automatiquement à la suivante.</small>
         </div>
       )}
       <div className="gps-dashboard" aria-live="polite">
