@@ -839,7 +839,7 @@ export default function NavigationMode({
       <small className="navigation-hint">Analyse automatique au démarrage puis toutes les 5 minutes. Les mêmes bouchons ne sont pas répétés : seuls les nouveaux incidents ou les changements importants sont annoncés. La page doit rester ouverte au premier plan.</small>
 
       {!active ? (
-        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; if (voiceAnnouncementsEnabledRef.current) speakTrafficText("Suivi GPS démarré. Les bouchons seront annoncés vocalement après le contrôle du trafic."); setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
+        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); trafficRerouteAdviceActiveRef.current = false; latestTrafficIncidentsRef.current = []; setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
           <span>Démarrer le suivi GPS</span><span className="button-arrow">⌖</span>
         </button>
       ) : (
