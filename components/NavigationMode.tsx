@@ -6,6 +6,10 @@ import RouteMap from "@/components/RouteMap";
 type TourStep = { id: string; kind: string; place: string };
 type Position = { latitude: number; longitude: number };
 
+const DELIVERY_ZONE_RADIUS_METERS = 50;
+const DEPOT_ZONE_RADIUS_METERS = 500;
+const MAX_GPS_ACCURACY_METERS = 25;
+
 function normalizePlace(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -196,24 +200,25 @@ export default function NavigationMode({
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
     (isDepotStep ? movementStatus === "À l’arrêt" && insideDeliveryZone : true);
+  const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : DELIVERY_ZONE_RADIUS_METERS;
   const deliveryZone = currentDeliveryMarker
-    ? { center: currentDeliveryMarker.coordinate, radiusMeters: 500 }
+    ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius }
     : null;
   useEffect(() => {
-    if (!position || !currentDeliveryMarker || gpsAccuracy === null || gpsAccuracy > 100) {
+    if (!position || !currentDeliveryMarker || gpsAccuracy === null || gpsAccuracy > MAX_GPS_ACCURACY_METERS) {
       setInsideDeliveryZone(false);
       return;
     }
-    const radius = 500;
+    const radius = currentZoneRadius;
     const distance = distanceMeters(position, {
       latitude: currentDeliveryMarker.coordinate[1],
       longitude: currentDeliveryMarker.coordinate[0],
     });
     setInsideDeliveryZone(distance <= radius);
-  }, [position, currentDeliveryMarker, currentStep?.kind, gpsAccuracy]);
+  }, [position, currentDeliveryMarker, currentStep?.kind, gpsAccuracy, currentZoneRadius]);
 
   // Chronomètre passif : il démarre après confirmation GPS d’un arrêt dans un rayon
-  // de 500 m du chargement ou de la livraison. À la fin, l'étape avance automatiquement.
+  // de 50 m du chargement ou de la livraison. À la fin, l'étape avance automatiquement.
   // Tout mouvement, perte de précision ou sortie de zone remet le compteur à zéro.
   useEffect(() => {
     const timedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
@@ -477,7 +482,7 @@ export default function NavigationMode({
             <span>{timerSource === "gps" ? (timerReady ? "5 minutes écoulées — passage automatique à l’étape suivante" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
             <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
           </div>
-          <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans un rayon de 500 m du lieu. Tout mouvement, signal GPS imprécis ou sortie de zone l’annule et le remet à zéro.</small>
+          <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans un rayon de 50 m du lieu. Tout mouvement, signal GPS imprécis ou sortie de zone l’annule et le remet à zéro.</small>
           {timerReady && <p className="timer-ready-message">Les 5 minutes sont écoulées : passage automatique à l’étape suivante.</p>}
           <small>Après 5 minutes d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante.</small>
         </div>
@@ -503,8 +508,8 @@ export default function NavigationMode({
       {currentStep && (
         <div className={insideDeliveryZone ? "delivery-zone-status delivery-zone-active" : "delivery-zone-status"}>
           <strong>{insideDeliveryZone ? (isDepotStep ? "À proximité du dépôt" : "À proximité du repère de livraison") : (isDepotStep ? "Repère du dépôt non atteint" : "En approche de l’étape")}</strong>
-          <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : "Repère indicatif dans un rayon de 10 km autour de " + currentStep.place) : "Repère cartographique indisponible."}</span>
-          <small>La position GPS sert uniquement d’indication. Elle ne valide aucune étape et ne déclenche aucun chronomètre. Vérifier l’adresse exacte et stationner en sécurité avant toute manipulation.</small>
+          <span>{deliveryZone ? (isDepotStep ? "Repère indicatif dans un rayon de 500 m" : "Repère indicatif dans un rayon de 50 m autour de " + currentStep.place) : "Repère cartographique indisponible."}</span>
+          <small>La position GPS vérifie la proximité du site. Pour un chargement ou une livraison, le chronomètre démarre après confirmation d’un arrêt dans un rayon de 50 m et valide automatiquement l’étape après 5 minutes. La validation manuelle reste disponible. Vérifier le lieu exact et ne jamais manipuler l’écran en conduisant.</small>
         </div>
       )}
       {displayStep ? (
@@ -594,7 +599,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité et le chronomètre sont des indications GPS approximatives. Le compte à rebours démarre après confirmation GPS d’un arrêt dans un rayon de 500 m d’un chargement ou d’une livraison. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Pour un chargement ou une livraison, le compte à rebours démarre après confirmation GPS d’un arrêt dans un rayon de 50 m. Le retour au dépôt conserve un rayon de 500 m. Après 5 minutes, l’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
