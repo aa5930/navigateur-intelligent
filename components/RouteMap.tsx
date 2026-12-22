@@ -146,22 +146,20 @@ export default function RouteMap({
         }
       });
 
-      if (deliveryZone) {
-        zoneRef.current = deliveryZone.geoJSON
-          ? L.geoJSON(deliveryZone.geoJSON as import("geojson").GeoJsonObject, {
-              style: { color: "#328dff", weight: 3, dashArray: "7 7", fillColor: "#328dff", fillOpacity: 0.12 },
-            }).addTo(activeMap)
-          : L.circle(
-              [deliveryZone.center[1], deliveryZone.center[0]],
-              {
-                radius: deliveryZone.radiusMeters,
-                color: "#328dff",
-                weight: 2,
-                dashArray: "7 7",
-                fillColor: "#328dff",
-                fillOpacity: 0.08,
-              },
-            ).addTo(activeMap);
+      // Le contour de livraison est déjà dessiné avec les marqueurs communaux :
+      // ne pas le superposer une seconde fois. Le cercle actif reste utile au dépôt/chargement.
+      if (deliveryZone && !deliveryZone.geoJSON) {
+        zoneRef.current = L.circle(
+          [deliveryZone.center[1], deliveryZone.center[0]],
+          {
+            radius: deliveryZone.radiusMeters,
+            color: "#328dff",
+            weight: 2,
+            dashArray: "7 7",
+            fillColor: "#328dff",
+            fillOpacity: 0.08,
+          },
+        ).addTo(activeMap);
       }
 
       const boundsPoints = routePoints.length
@@ -195,22 +193,19 @@ export default function RouteMap({
       if (cancelled || !mapRef.current) return;
       zoneRef.current?.remove();
       zoneRef.current = null;
-      if (deliveryZone) {
-        zoneRef.current = deliveryZone.geoJSON
-          ? L.geoJSON(deliveryZone.geoJSON as import("geojson").GeoJsonObject, {
-              style: { color: "#328dff", weight: 3, dashArray: "7 7", fillColor: "#328dff", fillOpacity: 0.12 },
-            }).addTo(mapRef.current)
-          : L.circle(
-              [deliveryZone.center[1], deliveryZone.center[0]],
-              {
-                radius: deliveryZone.radiusMeters,
-                color: "#328dff",
-                weight: 2,
-                dashArray: "7 7",
-                fillColor: "#328dff",
-                fillOpacity: 0.08,
-              },
-            ).addTo(mapRef.current);
+      // Pour une livraison, le contour communal est déjà visible : éviter le doublon.
+      if (deliveryZone && !deliveryZone.geoJSON) {
+        zoneRef.current = L.circle(
+          [deliveryZone.center[1], deliveryZone.center[0]],
+          {
+            radius: deliveryZone.radiusMeters,
+            color: "#328dff",
+            weight: 2,
+            dashArray: "7 7",
+            fillColor: "#328dff",
+            fillOpacity: 0.08,
+          },
+        ).addTo(mapRef.current);
       }
     }
     updateZone();
