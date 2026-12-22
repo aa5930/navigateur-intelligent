@@ -499,6 +499,18 @@ export default function NavigationMode({
       }
     };
 
+    const waitForTrafficVoiceToFinish = async () => {
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      const synthesis = window.speechSynthesis;
+      // Le prochain compte à rebours ne démarre qu'après la fin de la lecture vocale.
+      // Le plafond évite de bloquer la surveillance si le navigateur ne termine pas
+      // correctement une utterance.
+      const deadline = Date.now() + 180000;
+      while ((synthesis.speaking || synthesis.pending) && Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+      }
+    };
+
     const pollTraffic = async () => {
       if (disposed || trafficPollBusyRef.current) return;
       const currentPosition = latestPositionRef.current;
@@ -678,6 +690,9 @@ export default function NavigationMode({
             : "trafic indisponible";
         setTrafficMonitorStatus("Surveillance active · erreur d’analyse : " + message);
       } finally {
+        // L'analyse peut être terminée avant l'annonce vocale. On attend aussi
+        // la fin de la synthèse avant de lancer les 5 minutes de repos.
+        await waitForTrafficVoiceToFinish();
         trafficPollBusyRef.current = false;
         setTrafficAnalysisInProgress(false);
       }
