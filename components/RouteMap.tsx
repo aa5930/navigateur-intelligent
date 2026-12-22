@@ -107,30 +107,31 @@ export default function RouteMap({
       markers.forEach((marker, index) => {
         const [lon, lat] = marker.coordinate;
         const isDepot = index === 0;
-        // Affiche le contour OSM lorsqu'il existe. Le rayon n'est qu'un secours
-        // pour les lieux dont la cartographie ne fournit aucune géométrie surfacique.
-        if (!isDepot && marker.kind !== "Chargement" && marker.geofenceGeoJSON) {
-          L.geoJSON(marker.geofenceGeoJSON as import("geojson").GeoJsonObject, {
-            style: {
-              color: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
-              weight: 2,
-              fillColor: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
-              fillOpacity: 0.09,
-            },
-          }).addTo(activeMap);
-        } else if (!isDepot && (marker.kind === "Chargement" || (marker.geofenceRadiusMeters && marker.geofenceRadiusMeters > 0))) {
+        // Livraison : afficher uniquement le contour communal exact lorsqu'il existe.
+        // Aucun point central ni cercle approximatif ne doit être dessiné pour une commune.
+        if (marker.kind === "Livraison") {
+          if (marker.geofenceGeoJSON) {
+            L.geoJSON(marker.geofenceGeoJSON as import("geojson").GeoJsonObject, {
+              style: {
+                color: "#ffca72",
+                weight: 2,
+                fillColor: "#ffca72",
+                fillOpacity: 0.09,
+              },
+            }).addTo(activeMap);
+          }
+        } else if (!isDepot && marker.kind === "Chargement") {
           L.circle([lat, lon], {
-            radius: marker.kind === "Chargement" ? 100 : marker.geofenceRadiusMeters!,
-            color: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
+            radius: 100,
+            color: "#70c8ff",
             weight: 1.5,
             dashArray: "5 7",
-            fillColor: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
+            fillColor: "#70c8ff",
             fillOpacity: 0.045,
           }).addTo(activeMap);
         }
-        // Une livraison avec contour communal est représentée par son contour seul :
-        // ne pas ajouter de point au centre de la commune.
-        if (marker.kind !== "Livraison" || !marker.geofenceGeoJSON) {
+        // Les marqueurs restent réservés au dépôt et aux lieux de chargement.
+        if (marker.kind !== "Livraison") {
           const circle = L.circleMarker([lat, lon], {
             radius: isDepot ? 9 : 7,
             color: "#0b1423",
