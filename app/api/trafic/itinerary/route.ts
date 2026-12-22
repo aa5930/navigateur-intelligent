@@ -31,6 +31,91 @@ function flattenCoordinates(value: unknown, result: Coordinate[] = []): Coordina
   return result;
 }
 
+/**
+ * Le tracé fourni par OSRM peut dépasser la limite de points autorisée
+ * pour l'analyse trafic. On le réduit ici côté serveur, indépendamment
+ * de la version JavaScript chargée par le navigateur.
+ */
+function simplifyTrafficRoute(points: Coordinate[], maxPoints = 18000): Coordinate[] {
+  if (points.length <= maxPoints) return points;
+
+  const distanceMeters = (a: Coordinate, b: Coordinate) => {
+    const latitude = ((a[1] + b[1]) / 2) * Math.PI / 180;
+    const dx = (b[0] - a[0]) * 111320 * Math.cos(latitude);
+    const dy = (b[1] - a[1]) * 110540;
+    return Math.hypot(dx, dy);
+  };
+
+  // Premier passage très léger pour retirer les points OSRM quasi confondus.
+  const radial: Coordinate[] = [points[0]];
+  let previous = points[0];
+  for (let index = 1; index < points.length - 1; index++) {
+    if (distanceMeters(previous, points[index]) >= 3) {
+      radial.push(points[index]);
+      previous = points[index];
+    }
+  }
+  radial.push(points[points.length - 1]);
+  if (radial.length <= maxPoints) return radial;
+
+  // Douglas-Peucker : conserve les changements de direction importants.
+  const simplify = (source: Coordinate[], toleranceMeters: number): Coordinate[] => {
+    const keep = new Uint8Array(source.length);
+    keep[0] = 1;
+    keep[source.length - 1] = 1;
+    const stack: [number, number][] = [[0, source.length - 1]];
+
+    while (stack.length) {
+      const [startIndex, endIndex] = stack.pop()!;
+      const start = source[startIndex];
+      const end = source[endIndex];
+      const latitude = ((start[1] + end[1]) / 2) * Math.PI / 180;
+      const scaleX = 111320 * Math.cos(latitude);
+      const scaleY = 110540;
+      const ax = start[0] * scaleX;
+      const ay = start[1] * scaleY;
+      const bx = end[0] * scaleX;
+      const by = end[1] * scaleY;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lengthSquared = dx * dx + dy * dy;
+      let farthestDistance = toleranceMeters;
+      let farthestIndex = -1;
+
+      for (let index = startIndex + 1; index < endIndex; index++) {
+        const point = source[index];
+        const px = point[0] * scaleX;
+        const py = point[1] * scaleY;
+        const t = lengthSquared
+          ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSquared))
+          : 0;
+        const distance = Math.hypot(px - ax - t * dx, py - ay - t * dy);
+        if (distance > farthestDistance) {
+          farthestDistance = distance;
+          farthestIndex = index;
+        }
+      }
+
+      if (farthestIndex !== -1) {
+        keep[farthestIndex] = 1;
+        stack.push([startIndex, farthestIndex], [farthestIndex, endIndex]);
+      }
+    }
+
+    return source.filter((_, index) => keep[index] === 1);
+  };
+
+  for (const tolerance of [5, 10, 20, 35, 50]) {
+    const reduced = simplify(radial, tolerance);
+    if (reduced.length <= maxPoints) return reduced;
+  }
+
+  // Ultime filet pour les itinéraires exceptionnellement détaillés.
+  return Array.from({ length: maxPoints }, (_, index) =>
+    radial[Math.round(index * (radial.length - 1) / (maxPoints - 1))]
+  );
+}
+
 function distanceToSegmentMeters(point: Coordinate, a: Coordinate, b: Coordinate) {
   const latitude = (point[1] + a[1] + b[1]) / 3;
   const scaleX = 111320 * Math.cos(latitude * Math.PI / 180);
@@ -134,13 +219,24 @@ export async function POST(request: Request) {
   if (rawGeometry.length < 2) {
     return Response.json({ error: "Le tracé reçu ne contient pas assez de coordonnées (" + rawGeometry.length + " point(s))." }, { status: 400 });
   }
-  if (rawGeometry.length > 20000) {
-    return Response.json({ error: "Le tracé reçu contient " + rawGeometry.length + " points ; la limite actuelle est de 20 000. Le parcours doit être simplifié avant l’analyse du trafic." }, { status: 400 });
+  if (rawGeometry.length > 100000) {
+    return Response.json({ error: "Le tracé reçu dépasse la limite de sécurité de 100 000 coordonnées. Divise la tournée en plusieurs trajets." }, { status: 413 });
   }
-  const route = rawGeometry.map((point: unknown) => Array.isArray(point) ? [Number(point[0]), Number(point[1])] as Coordinate : [NaN, NaN] as Coordinate);
-  if (route.some(([lon, lat]) => !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)) {
-    return Response.json({ error: "Le tracé contient des coordonnées invalides." }, { status: 400 });
+  const inputPointCount = rawGeometry.length;
+  const receivedRoute = rawGeometry.map((point: unknown) =>
+    Array.isArray(point) && point.length >= 2
+      ? [Number(point[0]), Number(point[1])] as Coordinate
+      : [NaN, NaN] as Coordinate
+  );
+  if (receivedRoute.some(([lon, lat]) =>
+    !Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90
+  )) {
+    return Response.json({ error: "Le tracé contient des coordonnées GPS invalides." }, { status: 400 });
   }
+
+  // L'API garantit elle-même une géométrie sous le plafond, même si le navigateur
+  // envoie encore l'ancien tracé OSRM complet.
+  const route = simplifyTrafficRoute(receivedRoute);
 
   try {
     const boxes = routeBoundingBoxes(route);
@@ -221,6 +317,9 @@ export async function POST(request: Request) {
       checkedAt: new Date().toISOString(),
       source: "TomTom Traffic Incidents — Orbis v2",
       boxesChecked: boxes.length,
+      inputPointCount,
+      analyzedPointCount: route.length,
+      geometrySimplified: route.length < inputPointCount,
     }, { headers: { "Cache-Control": "no-store, max-age=0" } });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Analyse du trafic impossible." }, { status: 502 });
