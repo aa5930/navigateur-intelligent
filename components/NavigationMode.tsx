@@ -84,6 +84,8 @@ export default function NavigationMode({
   const stoppedFixes = useRef(0);
   const previousSpeedFix = useRef<(Position & { accuracy: number; timestamp: number }) | null>(null);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [gpsFixAt, setGpsFixAt] = useState<number | null>(null);
+  const gpsFixAtRef = useRef<number | null>(null);
   const [insideDeliveryZone, setInsideDeliveryZone] = useState(false);
   const [dayFinished, setDayFinished] = useState(false);
   const dayCompletionStarted = useRef(false);
@@ -109,6 +111,9 @@ export default function NavigationMode({
           longitude: result.coords.longitude,
         };
         setPosition(next);
+        const fixTime = Date.now();
+        gpsFixAtRef.current = fixTime;
+        setGpsFixAt(fixTime);
         latestPositionRef.current = next;
         onPositionChange(next);
 
@@ -189,6 +194,8 @@ export default function NavigationMode({
       },
       (geoError) => {
         setPosition(null);
+        gpsFixAtRef.current = null;
+        setGpsFixAt(null);
         onPositionChange(null);
         setInsideDeliveryZone(false);
         const message =
@@ -239,8 +246,13 @@ export default function NavigationMode({
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Envoi de notification impossible.");
-      if (result.sent > 0) setTrafficMonitorStatus("Surveillance active · dernière analyse notifiée sur " + result.sent + " appareil(s).");
-      else setTrafficMonitorStatus("Surveillance active, mais aucun appareil n’est inscrit aux notifications.");
+      if (result.failed > 0) {
+        setTrafficMonitorStatus("Surveillance active · échec de livraison des notifications (HTTP " + (result.statusCode ?? "inconnu") + ").");
+      } else if (result.sent > 0) {
+        setTrafficMonitorStatus("Surveillance active · dernière analyse notifiée sur " + result.sent + " appareil(s).");
+      } else {
+        setTrafficMonitorStatus("Surveillance active, mais aucun appareil n’est inscrit aux notifications.");
+      }
     };
 
     const pollTraffic = async () => {
@@ -280,6 +292,7 @@ export default function NavigationMode({
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Analyse TomTom indisponible.");
+        if (disposed) return;
         const incidents = Array.isArray(data.incidents) ? data.incidents : [];
         const firstCheck = !trafficBaselineRef.current;
         const nextKnown = new Map<string, string>();
@@ -413,7 +426,8 @@ export default function NavigationMode({
       }
     }
     const timedStop = currentStep?.kind === "Chargement" || currentStep?.kind === "Livraison";
-    const canContinue = active && insideDeliveryZone && movementStatus === "À l’arrêt" && timedStop;
+    const gpsIsFresh = gpsFixAt !== null && Date.now() - gpsFixAt <= 20000;
+    const canContinue = active && gpsIsFresh && insideDeliveryZone && movementStatus === "À l’arrêt" && timedStop;
     if (!canContinue) {
       if (timerSource === "gps") {
         setTimerSource(null);
@@ -427,17 +441,24 @@ export default function NavigationMode({
       setTimerSeconds(300);
       setTimerReady(false);
     }
-  }, [active, insideDeliveryZone, movementStatus, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind]);
+  }, [active, insideDeliveryZone, movementStatus, gpsFixAt, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind]);
 
   useEffect(() => {
-    if (!timerReady || timerSource !== "gps" || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt" || !isTimedStop) return;
+    if (!timerReady || timerSource !== "gps" || !active || gpsFixAt === null || Date.now() - gpsFixAt > 20000 || !insideDeliveryZone || movementStatus !== "À l’arrêt" || !isTimedStop) return;
     // Validation automatique uniquement pour un arrêt réel, confirmé par GPS.
     completeCurrentStep();
-  }, [timerReady, timerSource, active, insideDeliveryZone, movementStatus, isTimedStop, currentStep?.id]);
+  }, [timerReady, timerSource, active, gpsFixAt, insideDeliveryZone, movementStatus, isTimedStop, currentStep?.id]);
 
   useEffect(() => {
     if (!timerSource || timerSeconds <= 0) return;
     const timeout = window.setTimeout(() => {
+      const latestFixAt = gpsFixAtRef.current;
+      if (latestFixAt === null || Date.now() - latestFixAt > 20000 || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt") {
+        setTimerSource(null);
+        setTimerSeconds(0);
+        setTimerReady(false);
+        return;
+      }
       setTimerSeconds((seconds) => {
         if (seconds <= 1) {
           setTimerReady(true);
@@ -447,7 +468,7 @@ export default function NavigationMode({
       });
     }, 1000);
     return () => window.clearTimeout(timeout);
-  }, [timerSource, timerSeconds]);
+  }, [timerSource, timerSeconds, active, insideDeliveryZone, movementStatus]);
 
   const mapsUrl =
     currentStep && position
@@ -482,6 +503,8 @@ export default function NavigationMode({
       setExpanded(false);
       setSpeedKmh(null);
       setPosition(null);
+      gpsFixAtRef.current = null;
+      setGpsFixAt(null);
       speedSamples.current = [];
       movingFixes.current = 0;
       stoppedFixes.current = 0;
@@ -528,6 +551,8 @@ export default function NavigationMode({
     setExpanded(false);
     setSpeedKmh(null);
     setPosition(null);
+    gpsFixAtRef.current = null;
+    setGpsFixAt(null);
     speedSamples.current = [];
     movingFixes.current = 0;
     stoppedFixes.current = 0;
@@ -544,6 +569,8 @@ export default function NavigationMode({
     latestPositionRef.current = null;
     setActive(false);
     setPosition(null);
+    gpsFixAtRef.current = null;
+    setGpsFixAt(null);
     setExpanded(false);
     setLocationStatus("Suivi GPS arrêté");
     setMovementStatus("Suivi arrêté");
