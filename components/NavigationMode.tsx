@@ -190,6 +190,7 @@ export default function NavigationMode({
   const [expanded, setExpanded] = useState(false);
   const [position, setPosition] = useState<Position | null>(null);
   const [speedKmh, setSpeedKmh] = useState<number | null>(null);
+  const [timerSpeedKmh, setTimerSpeedKmh] = useState<number | null>(null);
   const [movementStatus, setMovementStatus] = useState("À l’arrêt ou en attente du GPS");
   const [stepIndex, setStepIndex] = useState(0);
   const [completedAt, setCompletedAt] = useState<Record<string, string>>({});
@@ -392,6 +393,9 @@ export default function NavigationMode({
         }
 
         if (measuredSpeed !== null && Number.isFinite(accuracy) && accuracy <= 25) {
+          // Seuil du chronomètre basé sur le dernier relevé GPS fiable, sans attendre
+          // la stabilisation de l'indicateur de vitesse affiché.
+          setTimerSpeedKmh(measuredSpeed);
           const sample = Math.max(0, Math.min(250, measuredSpeed));
           speedSamples.current = [...speedSamples.current, sample].slice(-5);
           const sortedSamples = [...speedSamples.current].sort((a, b) => a - b);
@@ -426,6 +430,7 @@ export default function NavigationMode({
           stoppedFixes.current = 0;
           previousSpeedFix.current = null;
           setSpeedKmh(null);
+          setTimerSpeedKmh(null);
           setMovementStatus("Vitesse indisponible — signal GPS imprécis");
           setLocationStatus("Position reçue, mais précision insuffisante pour afficher la vitesse");
         }
@@ -450,6 +455,7 @@ export default function NavigationMode({
         stoppedFixes.current = 0;
         previousSpeedFix.current = null;
         setSpeedKmh(null);
+        setTimerSpeedKmh(null);
         setGpsAccuracy(null);
         setMovementStatus("Position GPS indisponible");
       },
@@ -761,6 +767,11 @@ export default function NavigationMode({
   const isTimedStop = currentStep?.kind === "Chargement" || isDeliveryStep || isDepotStep;
   const timerDurationMinutes = isDeliveryStep ? 1 : currentStep?.kind === "Chargement" ? 5 : isDepotStep ? 2 : 0;
   const timerDurationLabel = timerDurationMinutes + " minute" + (timerDurationMinutes > 1 ? "s" : "");
+  // Livraison et chargement : le compteur tourne jusqu'à 10 km/h inclus.
+  // Au-dessus de 10 km/h, il est remis à zéro. Le dépôt exige toujours un arrêt confirmé.
+  const timerSpeedAllowed = isDepotStep
+    ? movementStatus === "À l’arrêt"
+    : (isDeliveryStep || currentStep?.kind === "Chargement") && timerSpeedKmh !== null && timerSpeedKmh <= 10;
   // Les étapes ordinaires peuvent être validées par un passager pendant le déplacement.
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
@@ -821,7 +832,7 @@ export default function NavigationMode({
     }
     const timedStop = isTimedStop;
     const gpsIsFresh = gpsFixAt !== null && Date.now() - gpsFixAt <= 20000;
-    const canContinue = active && gpsIsFresh && insideDeliveryZone && movementStatus === "À l’arrêt" && timedStop;
+    const canContinue = active && gpsIsFresh && insideDeliveryZone && timerSpeedAllowed && timedStop;
     if (!canContinue) {
       if (timerSource === "gps") {
         setTimerSource(null);
@@ -835,19 +846,19 @@ export default function NavigationMode({
       setTimerSeconds(timerDurationMinutes * 60);
       setTimerReady(false);
     }
-  }, [active, insideDeliveryZone, movementStatus, gpsFixAt, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind, timerDurationMinutes]);
+  }, [active, insideDeliveryZone, movementStatus, timerSpeedKmh, timerSpeedAllowed, gpsFixAt, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind, timerDurationMinutes]);
 
   useEffect(() => {
-    if (!timerReady || timerSource !== "gps" || !active || gpsFixAt === null || Date.now() - gpsFixAt > 20000 || !insideDeliveryZone || movementStatus !== "À l’arrêt" || !isTimedStop) return;
-    // Validation automatique uniquement pour un arrêt réel, confirmé par GPS.
+    if (!timerReady || timerSource !== "gps" || !active || gpsFixAt === null || Date.now() - gpsFixAt > 20000 || !insideDeliveryZone || !timerSpeedAllowed || !isTimedStop) return;
+    // Validation automatique après le délai, à condition que la vitesse et la zone soient toujours conformes.
     completeCurrentStep();
-  }, [timerReady, timerSource, active, gpsFixAt, insideDeliveryZone, movementStatus, isTimedStop, currentStep?.id]);
+  }, [timerReady, timerSource, active, gpsFixAt, insideDeliveryZone, timerSpeedAllowed, isTimedStop, currentStep?.id]);
 
   useEffect(() => {
     if (!timerSource || timerSeconds <= 0) return;
     const timeout = window.setTimeout(() => {
       const latestFixAt = gpsFixAtRef.current;
-      if (latestFixAt === null || Date.now() - latestFixAt > 20000 || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt") {
+      if (latestFixAt === null || Date.now() - latestFixAt > 20000 || !active || !insideDeliveryZone || !timerSpeedAllowed) {
         setTimerSource(null);
         setTimerSeconds(0);
         setTimerReady(false);
@@ -862,7 +873,7 @@ export default function NavigationMode({
       });
     }, 1000);
     return () => window.clearTimeout(timeout);
-  }, [timerSource, timerSeconds, active, insideDeliveryZone, movementStatus]);
+  }, [timerSource, timerSeconds, active, insideDeliveryZone, timerSpeedAllowed]);
 
   const mapsUrl =
     currentStep && position
@@ -1035,12 +1046,12 @@ export default function NavigationMode({
             <strong>Chronomètre indicatif — étape actuelle</strong>
           </div>
           <div className="timer-countdown" aria-live="polite">
-            <span>{timerSource === "gps" ? (timerReady ? "Délai écoulé (" + timerDurationLabel + ") — passage automatique à l’étape suivante" : "Compte à rebours passif en cours — arrêt confirmé") : insideDeliveryZone ? "À proximité du repère — attente de l’arrêt confirmé" : "En attente de proximité du repère"}</span>
+            <span>{timerSource === "gps" ? (timerReady ? "Délai écoulé (" + timerDurationLabel + ") — passage automatique à l’étape suivante" : "Compte à rebours en cours — " + (isDepotStep ? "arrêt complet confirmé" : "vitesse ≤ 10 km/h")) : insideDeliveryZone ? (isDepotStep ? "À proximité — attente de l’arrêt complet" : "À proximité — attente d’une vitesse ≤ 10 km/h") : "En attente de proximité du repère"}</span>
             <strong>{String(Math.floor(timerSeconds / 60)).padStart(2, "0")}:{String(timerSeconds % 60).padStart(2, "0")}</strong>
           </div>
-          <small>Le compteur démarre automatiquement après confirmation de l’arrêt dans la zone cartographique du lieu. Tout mouvement, signal GPS imprécis ou sortie de zone l’annule et le remet à zéro.</small>
+          <small>{isDepotStep ? "Le compteur démarre après confirmation d’un arrêt complet dans la zone du dépôt." : "Dans la zone, le compteur démarre à 10 km/h maximum. Au-dessus de 10 km/h, il revient immédiatement à zéro et attend que le camion ralentisse ou s’arrête."} Un signal GPS imprécis ou une sortie de zone annule également le compteur.</small>
           {timerReady && <p className="timer-ready-message">Le délai de {timerDurationLabel} est écoulé : passage automatique à l’étape suivante.</p>}
-          <small>Après {timerDurationLabel} d’arrêt confirmé dans la zone, l’étape passe automatiquement à la suivante.</small>
+          <small>Après {timerDurationLabel} {isDepotStep ? "d’arrêt complet" : "à 10 km/h maximum dans la zone"}, l’étape passe automatiquement à la suivante.</small>
         </div>
       )}
       <div className="gps-dashboard" aria-live="polite">
@@ -1084,7 +1095,7 @@ export default function NavigationMode({
             ) : (
               <span className="navigation-hint">Démarre le GPS pour lancer le guidage vers cette étape.</span>
             )}
-            {isTimedStop && <p className="navigation-hint">Le passage automatique est prévu après {timerDurationLabel} d’arrêt confirmé. À l’arrêt, le conducteur peut valider lui-même. En déplacement, seul un passager doit utiliser le bouton.</p>}
+            {isTimedStop && <p className="navigation-hint">Le passage automatique est prévu après {timerDurationLabel} {isDepotStep ? "d’arrêt complet" : "à 10 km/h maximum dans la zone"}. À l’arrêt, le conducteur peut valider lui-même. En déplacement, seul un passager doit utiliser le bouton.</p>}
             {movementStatus !== "À l’arrêt" && !isDepotStep && <p className="navigation-hint">⚠️ Véhicule en mouvement : ne manipule pas l’écran en conduisant. La validation manuelle est réservée au passager.</p>}
             <button type="button" className="complete-step" aria-label="Valider l’étape en cours" onClick={completeCurrentStep} disabled={!canValidateCurrentStep}>
               {isDepotStep && movementStatus !== "À l’arrêt" ? "Retour au dépôt : attendre l’arrêt du véhicule" : isDepotStep && !insideDeliveryZone ? "Validation disponible à proximité du dépôt" : movementStatus !== "À l’arrêt" ? "Valider l’étape (passager uniquement)" : "Valider manuellement et passer à la suivante"}
@@ -1147,7 +1158,7 @@ export default function NavigationMode({
       )}
 
       <p className="navigation-disclaimer">
-        La proximité et le chronomètre sont des indications GPS approximatives. Pour une livraison, le compte à rebours dure 1 minute et démarre uniquement après confirmation GPS d’un arrêt à l’intérieur du contour communal réel ; si ce contour est indisponible, la validation automatique est bloquée. Pour un chargement, le rayon GPS du repère reste utilisé et le compte à rebours dure 5 minutes. Le retour au dépôt conserve le rayon GPS défini et le compte à rebours dure 2 minutes. L’étape avance automatiquement si l’arrêt et la position restent confirmés. Tout mouvement, perte de précision GPS supérieure à 25 m ou sortie de zone remet le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
+        La proximité et le chronomètre sont des indications GPS approximatives. Pour une livraison, le compte à rebours dure 1 minute ; pour un chargement, 5 minutes. Dans leur zone respective, ces deux compteurs démarrent lorsque la vitesse GPS est de 10 km/h maximum et sont remis à zéro dès qu’elle dépasse 10 km/h. Le retour au dépôt conserve le rayon GPS défini et exige un arrêt complet pendant 2 minutes. Une perte de précision GPS supérieure à 25 m ou une sortie de zone remet également le compteur à zéro. Le suivi fonctionne uniquement lorsque cette page reste ouverte. La vitesse GPS et le statut de déplacement sont indicatifs.
       </p>
     </section>
   );
