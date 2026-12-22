@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import RouteMap from "@/components/RouteMap";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type TourStep = { id: string; kind: string; place: string };
 type Position = { latitude: number; longitude: number };
@@ -72,6 +73,12 @@ export default function NavigationMode({
   const [completedAt, setCompletedAt] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
+  const [trafficMonitorStatus, setTrafficMonitorStatus] = useState("Surveillance du trafic inactive");
+  const latestPositionRef = useRef<Position | null>(null);
+  const trafficBaselineRef = useRef(false);
+  const trafficHadIncidentsRef = useRef(false);
+  const trafficKnownRef = useRef<Map<string, string>>(new Map());
+  const trafficPollBusyRef = useRef(false);
   const speedSamples = useRef<number[]>([]);
   const movingFixes = useRef(0);
   const stoppedFixes = useRef(0);
@@ -102,6 +109,7 @@ export default function NavigationMode({
           longitude: result.coords.longitude,
         };
         setPosition(next);
+        latestPositionRef.current = next;
         onPositionChange(next);
 
         // Audit vitesse : privilégie la vitesse Doppler du GPS. Si le navigateur ne
@@ -204,6 +212,125 @@ export default function NavigationMode({
 
     return () => navigator.geolocation.clearWatch(watchId);
   }, [active, onPositionChange]);
+
+
+  // Surveillance automatique TomTom pendant toute la session GPS active.
+  // Le tracé envoyé au serveur commence au point le plus proche de la position actuelle.
+  useEffect(() => {
+    if (!active || routeGeometry.length < 2) {
+      setTrafficMonitorStatus(active ? "Tracé indisponible : surveillance trafic non démarrée" : "Surveillance du trafic inactive");
+      return;
+    }
+    let disposed = false;
+    let intervalId: number | undefined;
+    let initialTimeout: number | undefined;
+
+    const sendTrafficPush = async (title: string, message: string) => {
+      const supabase = getSupabaseBrowserClient();
+      const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
+      if (!session) {
+        setTrafficMonitorStatus("Surveillance active, mais notifications indisponibles : reconnecte-toi au compte.");
+        return;
+      }
+      const response = await fetch("/api/push/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+        body: JSON.stringify({ eventType: "traffic_alert", title, body: message.slice(0, 220) }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Envoi de notification impossible.");
+      if (result.sent > 0) setTrafficMonitorStatus("Surveillance active · dernière analyse notifiée sur " + result.sent + " appareil(s).");
+      else setTrafficMonitorStatus("Surveillance active, mais aucun appareil n’est inscrit aux notifications.");
+    };
+
+    const pollTraffic = async () => {
+      if (disposed || trafficPollBusyRef.current) return;
+      const currentPosition = latestPositionRef.current;
+      if (!currentPosition) {
+        setTrafficMonitorStatus("Surveillance active · attente de la première position GPS.");
+        return;
+      }
+      trafficPollBusyRef.current = true;
+      setTrafficMonitorStatus("Surveillance active · analyse du trafic sur le parcours restant…");
+      try {
+        let nearestIndex = 0;
+        let nearestDistance = Infinity;
+        for (let i = 0; i < routeGeometry.length; i++) {
+          const point: Position = { latitude: routeGeometry[i][1], longitude: routeGeometry[i][0] };
+          const distance = distanceMeters(currentPosition, point);
+          if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearestIndex = i;
+          }
+        }
+        if (nearestDistance > 3000) {
+          setTrafficMonitorStatus("Surveillance en pause · position GPS trop éloignée du tracé prévu.");
+          return;
+        }
+        const remainingGeometry = routeGeometry.slice(nearestIndex);
+        if (remainingGeometry.length < 2) {
+          setTrafficMonitorStatus("Fin du tracé restant · surveillance des incidents terminée.");
+          return;
+        }
+        const response = await fetch("/api/trafic/itinerary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ geometry: remainingGeometry }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Analyse TomTom indisponible.");
+        const incidents = Array.isArray(data.incidents) ? data.incidents : [];
+        const nextKnown = new Map<string, string>();
+        const changed = incidents.filter((incident: any) => {
+          const id = String(incident.id || "");
+          const fingerprint = [incident.category, incident.severity, incident.delayMinutes ?? "?", Math.round((Number(incident.lengthMeters) || 0) / 250)].join("|");
+          nextKnown.set(id, fingerprint);
+          const previous = trafficKnownRef.current.get(id);
+          return !trafficBaselineRef.current || !previous || previous !== fingerprint;
+        });
+        const hadIncidents = trafficHadIncidentsRef.current;
+        trafficKnownRef.current = nextKnown;
+        trafficBaselineRef.current = true;
+        trafficHadIncidentsRef.current = incidents.length > 0;
+
+        if (incidents.length === 0 && !hadIncidents) {
+          if (!trafficBaselineRef.current || !trafficHadIncidentsRef.current) {
+            // Le premier contrôle sans incident confirme aussi que la surveillance fonctionne.
+            if (!trafficKnownRef.current.size) {
+              await sendTrafficPush("Trajet — aucune perturbation", "Surveillance automatique activée : aucune perturbation TomTom détectée sur le parcours restant.");
+            }
+          }
+        } else if (incidents.length === 0 && hadIncidents) {
+          await sendTrafficPush("Trafic — voie dégagée", "Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant.");
+        } else if (changed.length > 0) {
+          const first = changed[0];
+          const description = [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description || "Incident sur le parcours";
+          const delay = first.delayMinutes !== null && first.delayMinutes !== undefined ? " · retard estimé : " + first.delayMinutes + " min" : "";
+          const extra = changed.length > 1 ? " · +" + (changed.length - 1) + " autre(s) changement(s)" : "";
+          await sendTrafficPush("Perturbation sur ton trajet", description + delay + " · " + (first.severity || "niveau non précisé") + extra);
+        } else {
+          setTrafficMonitorStatus("Surveillance active · " + incidents.length + " perturbation(s) suivie(s) · contrôle actualisé.");
+        }
+      } catch (error) {
+        setTrafficMonitorStatus("Surveillance active · erreur d’analyse : " + (error instanceof Error ? error.message : "trafic indisponible"));
+      } finally {
+        trafficPollBusyRef.current = false;
+      }
+    };
+
+    initialTimeout = window.setTimeout(() => {
+      void pollTraffic();
+      intervalId = window.setInterval(() => void pollTraffic(), 120000);
+    }, 10000);
+
+    return () => {
+      disposed = true;
+      if (initialTimeout !== undefined) window.clearTimeout(initialTimeout);
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+      trafficPollBusyRef.current = false;
+    };
+  }, [active, routeGeometry]);
 
   const currentStep = steps[stepIndex];
   const displayStepIndex = stepIndex;
@@ -403,6 +530,7 @@ export default function NavigationMode({
   }
 
   function stopTracking() {
+    latestPositionRef.current = null;
     setActive(false);
     setPosition(null);
     setExpanded(false);
@@ -429,7 +557,7 @@ export default function NavigationMode({
       </div>
 
       {!active ? (
-        <button type="button" className="primary-button navigation-start" onClick={() => { setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
+        <button type="button" className="primary-button navigation-start" onClick={() => { trafficBaselineRef.current = false; trafficHadIncidentsRef.current = false; trafficKnownRef.current.clear(); latestPositionRef.current = null; setTrafficMonitorStatus("Démarrage de la surveillance du trafic…"); setActive(true); setExpanded(true); }} disabled={steps.length === 0}>
           <span>Démarrer le suivi GPS</span><span className="button-arrow">⌖</span>
         </button>
       ) : (
@@ -437,6 +565,7 @@ export default function NavigationMode({
       )}
 
       {expanded && <div className="navigation-fullscreen-map"><RouteMap geometry={routeGeometry} markers={routeMarkers} currentPosition={position} deliveryZone={deliveryZone} followCurrentPosition={false} trafficEnabled /></div>}
+      {active && <p className="navigation-hint" role="status" aria-live="polite">{trafficMonitorStatus} · contrôles toutes les 2 minutes. Garde la page ouverte pendant le suivi GPS.</p>}
 
       {currentStep && (
         <div className="gps-timer-panel">
