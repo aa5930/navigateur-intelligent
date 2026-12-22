@@ -281,29 +281,40 @@ export default function NavigationMode({
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "Analyse TomTom indisponible.");
         const incidents = Array.isArray(data.incidents) ? data.incidents : [];
+        const firstCheck = !trafficBaselineRef.current;
         const nextKnown = new Map<string, string>();
         const changed = incidents.filter((incident: any) => {
           const id = String(incident.id || "");
-          const fingerprint = [incident.category, incident.severity, incident.delayMinutes ?? "?", Math.round((Number(incident.lengthMeters) || 0) / 250)].join("|");
+          const fingerprint = JSON.stringify({
+            category: incident.category,
+            severity: incident.severity,
+            delay: incident.delayMinutes ?? null,
+            length: Math.round((Number(incident.lengthMeters) || 0) / 500),
+          });
           nextKnown.set(id, fingerprint);
           const previous = trafficKnownRef.current.get(id);
-          return !trafficBaselineRef.current || !previous || previous !== fingerprint;
+          if (!previous) return true;
+          try {
+            const before = JSON.parse(previous);
+            const after = JSON.parse(fingerprint);
+            return before.category !== after.category ||
+              before.severity !== after.severity ||
+              (before.delay !== null && after.delay !== null && Math.abs(before.delay - after.delay) >= 5) ||
+              before.length !== after.length;
+          } catch {
+            return previous !== fingerprint;
+          }
         });
         const hadIncidents = trafficHadIncidentsRef.current;
         trafficKnownRef.current = nextKnown;
         trafficBaselineRef.current = true;
         trafficHadIncidentsRef.current = incidents.length > 0;
 
-        if (incidents.length === 0 && !hadIncidents) {
-          if (!trafficBaselineRef.current || !trafficHadIncidentsRef.current) {
-            // Le premier contrôle sans incident confirme aussi que la surveillance fonctionne.
-            if (!trafficKnownRef.current.size) {
-              await sendTrafficPush("Trajet — aucune perturbation", "Surveillance automatique activée : aucune perturbation TomTom détectée sur le parcours restant.");
-            }
-          }
+        if (incidents.length === 0 && firstCheck) {
+          await sendTrafficPush("Trajet — aucune perturbation", "Surveillance automatique activée : aucune perturbation TomTom détectée sur le parcours restant.");
         } else if (incidents.length === 0 && hadIncidents) {
           await sendTrafficPush("Trafic — voie dégagée", "Les perturbations précédemment signalées ne sont plus détectées sur le parcours restant.");
-        } else if (changed.length > 0) {
+        } else if (incidents.length > 0 && changed.length > 0) {
           const first = changed[0];
           const description = [first.road, first.from, first.to].filter(Boolean).join(" · ") || first.description || "Incident sur le parcours";
           const delay = first.delayMinutes !== null && first.delayMinutes !== undefined ? " · retard estimé : " + first.delayMinutes + " min" : "";
