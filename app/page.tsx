@@ -319,8 +319,10 @@ export default function Home() {
   const [trafficIncidentMessage, setTrafficIncidentMessage] = useState("");
   const [routeSaveToken, setRouteSaveToken] = useState(0);
   const [savedTourId, setSavedTourId] = useState<string | null>(null);
+  const [navigationActive, setNavigationActive] = useState(false);
   const [currentPosition, setCurrentPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const handleGpsPosition = useCallback((position: { latitude: number; longitude: number } | null) => setCurrentPosition(position), []);
+  const handleNavigationActiveChange = useCallback((active: boolean) => setNavigationActive(active), []);
   const handleStepCompleted = useCallback(async (position: number, _step: { id: string; kind: string; place: string }, completedAt: string) => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase || !savedTourId) return;
@@ -550,9 +552,10 @@ export default function Home() {
     }
   }
 
-  async function calculateRoute() {
-    const routeStops = tourSteps.length
-      ? tourSteps.map((step) => ({ kind: step.kind, place: step.place }))
+  async function calculateRoute(stepsOverride?: TourStep[]) {
+    const stepsToCalculate = stepsOverride ?? tourSteps;
+    const routeStops = stepsToCalculate.length
+      ? stepsToCalculate.map((step) => ({ kind: step.kind, place: step.place }))
       : stops.map((stop) => ({ kind: "Étape", place: stop.name }));
     if (routeStops.length && routeStops[routeStops.length - 1].kind !== "Retour au dépôt") routeStops.push({ kind: "Retour au dépôt", place: DEPOT_ADDRESS });
     if (!routeStops.length) {
@@ -598,6 +601,50 @@ export default function Home() {
     } finally {
       setRouteLoading(false);
     }
+  }
+
+  function handleReplayTour(tour: {
+    title: string;
+    planDay: string | null;
+    departureTime: string | null;
+    sourceText: string | null;
+    steps: TourStep[];
+  }) {
+    if (navigationActive) {
+      setMessage("Arrête le suivi GPS avant de recharger une tournée.");
+      return;
+    }
+    const replaySteps = tour.steps.map((step, index) => ({
+      ...step,
+      id: "replay-" + Date.now() + "-" + index,
+    }));
+    if (replaySteps.length === 0) {
+      setMessage("Cette tournée ne contient aucune étape enregistrée.");
+      return;
+    }
+
+    setTourSteps(replaySteps);
+    setStops(replaySteps
+      .filter((step) => step.kind === "Livraison" || step.kind === "Chargement")
+      .map((step, index) => ({ id: "replay-stop-" + index, name: step.place })));
+    setPlan({
+      day: tour.planDay ?? "",
+      departure: tour.departureTime ?? "",
+      origin: "",
+      missions: [],
+      steps: replaySteps,
+      notes: [],
+    });
+    setRawText(tour.sourceText ?? "");
+    setRoutePreview(null);
+    setRouteError("");
+    setTrafficIncidents([]);
+    setTrafficIncidentStatus("idle");
+    setTrafficIncidentMessage("");
+    setActiveMenu("dashboard");
+    setMenuOpen(false);
+    setMessage("Tournée « " + tour.title + " » rechargée. Le nouvel itinéraire est en cours de calcul.");
+    void calculateRoute(replaySteps);
   }
 
   function handleManualText() {
@@ -696,6 +743,8 @@ export default function Home() {
           sourceText={rawText}
           routeSaveToken={routeSaveToken}
           onSavedTourIdChange={setSavedTourId}
+          onReplayTour={handleReplayTour}
+          navigationActive={navigationActive}
           view="connections"
           visible={true}
         />
@@ -730,6 +779,8 @@ export default function Home() {
         sourceText={rawText}
         routeSaveToken={routeSaveToken}
         onSavedTourIdChange={setSavedTourId}
+        onReplayTour={handleReplayTour}
+        navigationActive={navigationActive}
         view={activeMenu === "tours" ? "tours" : "connections"}
         visible={activeMenu === "connections" || activeMenu === "tours"}
       />
@@ -864,6 +915,7 @@ export default function Home() {
           routeGeometry={routePreview?.geometry ?? []}
           routeMarkers={routeMarkers}
           onStepCompleted={handleStepCompleted}
+          onActiveChange={handleNavigationActiveChange}
         />
         <a className={mapsUrl ? "primary-button maps-button" : "primary-button disabled maps-button"} href={mapsUrl || undefined} target="_blank" rel="noreferrer" aria-disabled={!mapsUrl} onClick={(e) => { if (!mapsUrl) e.preventDefault(); }}>
           <span>Ouvrir la navigation dans Google Maps</span><span className="button-arrow">↗</span>
