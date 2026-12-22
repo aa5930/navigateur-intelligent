@@ -38,6 +38,9 @@ export default function RouteMap({
   const trafficLayerRef = useRef<import("leaflet").TileLayer | null>(null);
   const baseLayerControlRef = useRef<import("leaflet").Control | null>(null);
   const [trafficConfigured, setTrafficConfigured] = useState<boolean | null>(null);
+  const userMovedMapRef = useRef(false);
+  const savedMapViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  const mapInputCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     if (!trafficEnabled) {
@@ -68,6 +71,24 @@ export default function RouteMap({
         zoomControl: false,
       });
       mapRef.current = activeMap;
+      const markMapAsManuallyMoved = () => { userMovedMapRef.current = true; };
+      activeMap.on("dragstart", markMapAsManuallyMoved);
+      const mapElement = activeMap.getContainer();
+      const markMapClick = (event: MouseEvent) => {
+        if ((event.target as Element | null)?.closest(".leaflet-control-zoom")) {
+          markMapAsManuallyMoved();
+        }
+      };
+      mapElement.addEventListener("wheel", markMapAsManuallyMoved, { passive: true });
+      mapElement.addEventListener("touchstart", markMapAsManuallyMoved, { passive: true });
+      mapElement.addEventListener("dblclick", markMapAsManuallyMoved);
+      mapElement.addEventListener("click", markMapClick);
+      mapInputCleanupRef.current = () => {
+        mapElement.removeEventListener("wheel", markMapAsManuallyMoved);
+        mapElement.removeEventListener("touchstart", markMapAsManuallyMoved);
+        mapElement.removeEventListener("dblclick", markMapAsManuallyMoved);
+        mapElement.removeEventListener("click", markMapClick);
+      };
       const streetLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
@@ -107,71 +128,87 @@ export default function RouteMap({
       markers.forEach((marker, index) => {
         const [lon, lat] = marker.coordinate;
         const isDepot = index === 0;
-        // Affiche le contour OSM lorsqu'il existe. Le rayon n'est qu'un secours
-        // pour les lieux dont la cartographie ne fournit aucune géométrie surfacique.
-        if (!isDepot && marker.kind !== "Chargement" && marker.geofenceGeoJSON) {
-          L.geoJSON(marker.geofenceGeoJSON as import("geojson").GeoJsonObject, {
-            style: {
-              color: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
-              weight: 2,
-              fillColor: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
-              fillOpacity: 0.09,
-            },
-          }).addTo(activeMap);
-        } else if (!isDepot && (marker.kind === "Chargement" || (marker.geofenceRadiusMeters && marker.geofenceRadiusMeters > 0))) {
+        // Livraison : afficher uniquement le contour communal exact lorsqu'il existe.
+        // Aucun point central ni cercle approximatif ne doit être dessiné pour une commune.
+        if (marker.kind === "Livraison") {
+          if (marker.geofenceGeoJSON) {
+            L.geoJSON(marker.geofenceGeoJSON as import("geojson").GeoJsonObject, {
+              style: {
+                color: "#ffca72",
+                weight: 2,
+                fillColor: "#ffca72",
+                fillOpacity: 0.09,
+              },
+            }).addTo(activeMap);
+          }
+        } else if (isDepot || marker.kind === "Chargement") {
+          const zoneColor = isDepot ? "#a8f078" : "#70c8ff";
           L.circle([lat, lon], {
-            radius: marker.kind === "Chargement" ? 100 : marker.geofenceRadiusMeters!,
-            color: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
-            weight: 1.5,
+            radius: marker.geofenceRadiusMeters ?? (isDepot ? 500 : 100),
+            color: zoneColor,
+            weight: 1.8,
             dashArray: "5 7",
-            fillColor: marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
-            fillOpacity: 0.045,
+            fillColor: zoneColor,
+            fillOpacity: 0.07,
           }).addTo(activeMap);
         }
-        const circle = L.circleMarker([lat, lon], {
-          radius: isDepot ? 9 : 7,
-          color: "#0b1423",
-          weight: 2,
-          fillColor: isDepot ? "#a8f078" : marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
-          fillOpacity: 1,
-        }).addTo(activeMap);
-        circle.bindPopup(
-          "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
-            + (!isDepot && marker.kind === "Chargement" ? "<br/>Zone GPS autour de l’adresse : " + 100 + " m" : !isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
-        );
+        // Les marqueurs restent réservés au dépôt et aux lieux de chargement.
+        if (marker.kind !== "Livraison") {
+          const circle = L.circleMarker([lat, lon], {
+            radius: isDepot ? 9 : 7,
+            color: "#0b1423",
+            weight: 2,
+            fillColor: isDepot ? "#a8f078" : marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
+            fillOpacity: 1,
+          }).addTo(activeMap);
+          circle.bindPopup(
+            "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
+              + (isDepot || marker.kind === "Chargement" ? "<br/>Rayon GPS enregistré : " + (marker.geofenceRadiusMeters ?? (isDepot ? 500 : 100)) + " m" : marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : ""),
+          );
+        }
       });
 
-      if (deliveryZone) {
-        zoneRef.current = deliveryZone.geoJSON
-          ? L.geoJSON(deliveryZone.geoJSON as import("geojson").GeoJsonObject, {
-              style: { color: "#328dff", weight: 3, dashArray: "7 7", fillColor: "#328dff", fillOpacity: 0.12 },
-            }).addTo(activeMap)
-          : L.circle(
-              [deliveryZone.center[1], deliveryZone.center[0]],
-              {
-                radius: deliveryZone.radiusMeters,
-                color: "#328dff",
-                weight: 2,
-                dashArray: "7 7",
-                fillColor: "#328dff",
-                fillOpacity: 0.08,
-              },
-            ).addTo(activeMap);
+      // Le contour de livraison est déjà dessiné avec les marqueurs communaux :
+      // ne pas le superposer une seconde fois. Le cercle actif reste utile au dépôt/chargement.
+      if (deliveryZone && !deliveryZone.geoJSON) {
+        zoneRef.current = L.circle(
+          [deliveryZone.center[1], deliveryZone.center[0]],
+          {
+            radius: deliveryZone.radiusMeters,
+            color: "#328dff",
+            weight: 2,
+            dashArray: "7 7",
+            fillColor: "#328dff",
+            fillOpacity: 0.08,
+          },
+        ).addTo(activeMap);
       }
 
-      const boundsPoints = routePoints.length
-        ? routePoints
-        : markers.map(({ coordinate }) => [coordinate[1], coordinate[0]] as [number, number]);
-      if (boundsPoints.length) {
-        activeMap.fitBounds(L.latLngBounds(boundsPoints), { padding: [28, 28], maxZoom: 14 });
+      // Au premier affichage, cadrer l'itinéraire. Après une manipulation manuelle,
+      // conserver strictement le centre et le zoom lors des mises à jour des données.
+      if (userMovedMapRef.current && savedMapViewRef.current) {
+        activeMap.setView(savedMapViewRef.current.center, savedMapViewRef.current.zoom, { animate: false });
       } else {
-        activeMap.setView([50.2, 3.8], 8);
+        const boundsPoints = routePoints.length
+          ? routePoints
+          : markers.map(({ coordinate }) => [coordinate[1], coordinate[0]] as [number, number]);
+        if (boundsPoints.length) {
+          activeMap.fitBounds(L.latLngBounds(boundsPoints), { padding: [28, 28], maxZoom: 14 });
+        } else {
+          activeMap.setView([50.2, 3.8], 8);
+        }
       }
     }
 
     draw();
     return () => {
       cancelled = true;
+      mapInputCleanupRef.current?.();
+      mapInputCleanupRef.current = null;
+      if (mapRef.current && userMovedMapRef.current) {
+        const center = mapRef.current.getCenter();
+        savedMapViewRef.current = { center: [center.lat, center.lng], zoom: mapRef.current.getZoom() };
+      }
       const trafficRefresh = (mapRef.current as (import("leaflet").Map & { __trafficRefresh?: number }) | null)?.__trafficRefresh;
       if (trafficRefresh) window.clearInterval(trafficRefresh);
       trafficLayerRef.current = null;
@@ -190,22 +227,19 @@ export default function RouteMap({
       if (cancelled || !mapRef.current) return;
       zoneRef.current?.remove();
       zoneRef.current = null;
-      if (deliveryZone) {
-        zoneRef.current = deliveryZone.geoJSON
-          ? L.geoJSON(deliveryZone.geoJSON as import("geojson").GeoJsonObject, {
-              style: { color: "#328dff", weight: 3, dashArray: "7 7", fillColor: "#328dff", fillOpacity: 0.12 },
-            }).addTo(mapRef.current)
-          : L.circle(
-              [deliveryZone.center[1], deliveryZone.center[0]],
-              {
-                radius: deliveryZone.radiusMeters,
-                color: "#328dff",
-                weight: 2,
-                dashArray: "7 7",
-                fillColor: "#328dff",
-                fillOpacity: 0.08,
-              },
-            ).addTo(mapRef.current);
+      // Pour une livraison, le contour communal est déjà visible : éviter le doublon.
+      if (deliveryZone && !deliveryZone.geoJSON) {
+        zoneRef.current = L.circle(
+          [deliveryZone.center[1], deliveryZone.center[0]],
+          {
+            radius: deliveryZone.radiusMeters,
+            color: "#328dff",
+            weight: 2,
+            dashArray: "7 7",
+            fillColor: "#328dff",
+            fillOpacity: 0.08,
+          },
+        ).addTo(mapRef.current);
       }
     }
     updateZone();
@@ -272,7 +306,9 @@ export default function RouteMap({
         onClick={() => {
           if (!currentPosition || !mapRef.current) return;
           const point: [number, number] = [currentPosition.latitude, currentPosition.longitude];
+          userMovedMapRef.current = true;
           mapRef.current.setView(point, Math.max(mapRef.current.getZoom(), 14), { animate: true });
+          savedMapViewRef.current = { center: point, zoom: Math.max(mapRef.current.getZoom(), 14) };
         }}
       >
         Centrer sur le camion

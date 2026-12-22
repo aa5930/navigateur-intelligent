@@ -312,3 +312,39 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
   .account-heading{align-items:flex-start}
   .history-item summary{align-items:flex-start}
 }
+
+
+.point-editor-shell{width:min(1200px,calc(100% - 32px));margin:0 auto;padding:24px 0 56px;color:#f4f7fb}
+.point-editor-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:28px}
+.point-editor-back{color:#c8d6e5;text-decoration:none}.point-editor-badge{font-size:10px;letter-spacing:1.3px;color:#a8f078;border:1px solid #47633d;padding:8px 11px;border-radius:20px}
+.point-editor-intro{padding:28px;border-radius:20px;background:#17283e;margin-bottom:18px}.point-editor-intro p{color:#a8f078;font-size:11px;letter-spacing:2px;font-weight:700}.point-editor-intro h1{font-size:clamp(34px,6vw,48px);margin:10px 0}.point-editor-intro span,.point-editor-panel p{color:#aebed0;line-height:1.6}
+.point-editor-layout{display:grid;grid-template-columns:minmax(250px, .8fr) minmax(0,1.7fr);gap:16px;align-items:start}
+.point-editor-panel{background:#111f32;border:1px solid rgba(255,255,255,.09);border-radius:18px;padding:20px}
+.point-editor-list-heading,.point-editor-form-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.point-editor-panel h2{font:700 19px Manrope,sans-serif;margin:0 0 16px}
+.point-editor-item{display:flex;width:100%;justify-content:space-between;align-items:center;text-align:left;background:transparent;border:0;border-top:1px solid rgba(255,255,255,.08);padding:13px 4px;color:#fff;cursor:pointer}.point-editor-item span:first-child{display:grid;gap:4px}.point-editor-item small{color:#9aabc0}.point-editor-item.active{color:#a8f078}
+.point-editor-form{display:grid;gap:14px}.point-editor-form-heading h2{margin:0}.point-editor-form label{display:grid;gap:7px;color:#cbd7e4;font-size:13px}.point-editor-form input,.point-editor-form select{width:100%;background:#0b1423;color:#fff;border:1px solid #35465b;border-radius:9px;padding:11px}.point-editor-form input[type=range]{padding:0;accent-color:#a8f078}.point-editor-coordinates{display:grid;grid-template-columns:1fr 1fr;gap:12px}.point-editor-map{width:100%;height:390px;border-radius:13px;overflow:hidden;border:1px solid #35465b;z-index:0}.point-editor-hint,.point-editor-footnote{font-size:12px;color:#9aabc0;line-height:1.6}.point-editor-actions{display:flex;gap:10px;flex-wrap:wrap}
+.point-editor-primary,.point-editor-secondary,.point-editor-danger{border:0;border-radius:9px;padding:11px 15px;font-weight:700;cursor:pointer}.point-editor-primary{background:#a8f078;color:#142332}.point-editor-secondary{background:#263b54;color:#e5edf5}.point-editor-danger{background:#572d35;color:#ffdce0}.point-editor-message{padding:11px;background:#1a3043;border-radius:9px}.point-editor-footnote{margin-top:20px}
+@media(max-width:760px){.point-editor-layout{grid-template-columns:1fr}.point-editor-map{height:320px}.point-editor-coordinates{grid-template-columns:1fr 1fr}}
+
+.home-top-actions{display:flex;align-items:center;gap:12px}.point-editor-shortcut{font-size:12px;color:#a8f078;text-decoration:none;border:1px solid rgba(168,240,120,.28);padding:8px 11px;border-radius:20px;white-space:nowrap}.point-editor-shortcut:hover{background:rgba(168,240,120,.08)}
+@media(max-width:520px){.home-top-actions{gap:6px;flex-direction:column;align-items:flex-end}.point-editor-shortcut{font-size:10px;padding:6px 8px}}
+
+
+.point-editor-login{width:min(460px,100%);margin:0 auto;display:grid;gap:14px}.point-editor-login h2{margin:0}.point-editor-login label{display:grid;gap:7px;color:#cbd7e4;font-size:13px}.point-editor-login input{width:100%;background:#0b1423;color:#fff;border:1px solid #35465b;border-radius:9px;padding:12px}.point-editor-session{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 16px;padding:12px 16px;background:#111f32;border-radius:12px;color:#cbd7e4}
+
+.push-panel{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 16px;padding:15px 18px;border:1px solid rgba(168,240,120,.2);border-radius:14px;background:#111f32;color:#f4f8fc}
+.push-panel-copy{display:grid;gap:5px;flex:1;min-width:220px}.push-panel-copy>strong{font:700 14px Manrope,sans-serif}.push-panel-copy p,.push-panel small,.push-message{font-size:10px;line-height:1.5;color:#aebed0;margin:0}.push-panel small{flex-basis:100%;color:#8496aa}
+.push-message{flex-basis:100%;color:#f3d9a1}
+@media(max-width:520px){.push-panel{align-items:stretch;flex-direction:column}.push-panel .account-google,.push-panel .account-secondary{width:100%;min-height:42px}}
+
+
+/* Connexion par adresse e-mail et mot de passe */
+.account-auth-form{display:grid;gap:11px;margin-top:14px;max-width:440px}
+.account-auth-form>p,.account-auth-form>small{font-size:10px;line-height:1.5;color:var(--muted)}
+.account-auth-form label{display:grid;gap:6px;color:#dce7f3;font-size:10px;font-weight:700}
+.account-auth-form input{width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:#102034;color:#f4f8fc;font:inherit;outline:none}
+.account-auth-form input:focus{border-color:var(--accent)}
+.account-auth-tabs{display:flex;gap:8px}
+.account-auth-tabs button{border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:#102034;color:#cbd8e6;font-size:10px;font-weight:700;cursor:pointer}
+.account-auth-tabs button.active{background:#29445a;border-color:var(--accent);color:#fff}
+.account-auth-form>.account-google{min-height:42px}

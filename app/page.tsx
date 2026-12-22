@@ -5,6 +5,7 @@ import Tesseract from "tesseract.js";
 import RouteMap from "@/components/RouteMap";
 import NavigationMode from "@/components/NavigationMode";
 import AccountHistory from "@/components/AccountHistory";
+import PushNotifications from "@/components/PushNotifications";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type Stop = { id: string; name: string };
@@ -12,7 +13,7 @@ type TourStep = { id: string; kind: "Chargement" | "Livraison" | "Retour au dép
 type ParsedPlan = { day: string; departure: string; origin: string; missions: string[]; steps: TourStep[]; notes: string[] };
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 type RoutePreview = {
-  depot: { name: string; coordinate: [number, number] };
+  depot: { name: string; coordinate: [number, number]; geofenceRadiusMeters?: number };
   stops: { kind: string; place: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] } | null }[];
   geometry: [number, number][];
   distanceKm: number;
@@ -226,6 +227,18 @@ export default function Home() {
           },
           body: JSON.stringify({ eventType: "tour_completed", title: "Tournée terminée" }),
         }).catch(() => undefined);
+        await fetch("/api/push/send", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            eventType: "tour_completed",
+            title: "Tournée terminée",
+            body: "Toutes les étapes de ta tournée ont été validées.",
+          }),
+        }).catch(() => undefined);
       }
     }
   }, [savedTourId]);
@@ -260,7 +273,7 @@ export default function Home() {
   }, [tourSteps, stops]);
 
   const routeMarkers = useMemo(() => routePreview ? [
-    { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.depot.coordinate },
+    { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.depot.coordinate, geofenceRadiusMeters: routePreview.depot.geofenceRadiusMeters },
     ...routePreview.stops.map((stop) => ({ name: stop.place, kind: stop.kind, coordinate: stop.coordinate, geofenceRadiusMeters: stop.geofenceRadiusMeters, geofenceGeoJSON: stop.geofenceGeoJSON ?? undefined })),
   ] : [], [routePreview]);
 
@@ -287,14 +300,32 @@ export default function Home() {
     setRouteLoading(true);
     setRouteError("");
     try {
+      const supabase = getSupabaseBrowserClient();
+      let mapPoints: { name: string; kind: string; latitude: number; longitude: number; radius_m: number }[] = [];
+      if (supabase) {
+        const { data: savedPoints } = await supabase
+          .from("map_points")
+          .select("name,kind,latitude,longitude,radius_m");
+        mapPoints = (savedPoints ?? []) as typeof mapPoints;
+      }
       const response = await fetch("/api/itineraire", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stops: routeStops }),
+        body: JSON.stringify({ stops: routeStops, mapPoints }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Calcul du trajet impossible.");
       setRoutePreview(data as RoutePreview);
+      try {
+        const preview = data as RoutePreview;
+        const editablePoints = [
+          { name: preview.depot.name, kind: "Dépôt", latitude: preview.depot.coordinate[1], longitude: preview.depot.coordinate[0], radius_m: preview.depot.geofenceRadiusMeters ?? 500 },
+          ...preview.stops.filter((stop) => ["Chargement", "Livraison"].includes(stop.kind)).map((stop) => ({
+            name: stop.place, kind: stop.kind, latitude: stop.coordinate[1], longitude: stop.coordinate[0], radius_m: stop.geofenceRadiusMeters ?? (stop.kind === "Chargement" ? 100 : 50),
+          })),
+        ];
+        window.sessionStorage.setItem("trajet-last-route-points", JSON.stringify(editablePoints));
+      } catch { /* L'aperçu reste utilisable même si le stockage local est indisponible. */ }
       setRouteSaveToken((current) => current + 1);
     } catch (error) {
       setRoutePreview(null);
@@ -389,7 +420,7 @@ export default function Home() {
     <main className="shell">
       <header className="topbar">
         <a className="brand" href="#" aria-label="Trajet accueil"><span className="brand-mark">T</span><span>trajet<span className="brand-dot">.</span></span></a>
-        <span className="top-pill"><span className="pulse" /> BÊTA</span>
+        <div className="home-top-actions"><a className="point-editor-shortcut" href="/edition">Modifier les points GPS ↗</a><span className="top-pill"><span className="pulse" /> BÊTA</span></div>
       </header>
 
       <AccountHistory
@@ -400,6 +431,7 @@ export default function Home() {
         routeSaveToken={routeSaveToken}
         onSavedTourIdChange={setSavedTourId}
       />
+      <PushNotifications />
 
       <section className="hero">
         <div className="eyebrow"><span className="eyebrow-line" /> VOTRE ROUTE, PLUS SIMPLE</div>

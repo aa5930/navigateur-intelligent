@@ -14,9 +14,10 @@ let lastNominatimRequestAt = 0;
 
 const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function searchNominatim(query: string) {
-  const cached = geocodeCacheGlobal.get(query.toLowerCase());
-  if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(query.toLowerCase()) ?? 50, geofenceGeoJSON: geofenceGeometryCache.get(query.toLowerCase()) };
+async function searchNominatim(query: string, communeBoundary = false) {
+  const cacheKey = query.toLowerCase() + (communeBoundary ? "|commune" : "|place");
+  const cached = geocodeCacheGlobal.get(cacheKey);
+  if (cached) return { lon: String(cached[0]), lat: String(cached[1]), geofenceRadiusMeters: geofenceRadiusCache.get(cacheKey) ?? 50, geofenceGeoJSON: geofenceGeometryCache.get(cacheKey) };
 
   const task = nominatimQueue.then(async (): Promise<{ lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null> => {
     const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
@@ -27,8 +28,16 @@ async function searchNominatim(query: string) {
     for (let attempt = 0; attempt < 3; attempt++) {
       lastNominatimRequestAt = Date.now();
       try {
+        const params = new URLSearchParams({
+          format: "jsonv2",
+          polygon_geojson: "1",
+          addressdetails: "1",
+          limit: communeBoundary ? "10" : "1",
+          q: query,
+          ...(communeBoundary ? { countrycodes: "fr,be" } : {}),
+        });
         response = await fetch(
-          "https://nominatim.openstreetmap.org/search?format=jsonv2&polygon_geojson=1&addressdetails=1&limit=1&q=" + encodeURIComponent(query),
+          "https://nominatim.openstreetmap.org/search?" + params.toString(),
           {
             cache: "no-store",
             headers: {
@@ -69,9 +78,36 @@ async function searchNominatim(query: string) {
     }
     const results = await response.json();
     if (Array.isArray(results) && results[0]) {
-      const coordinate: [number, number] = [Number(results[0].lon), Number(results[0].lat)];
-      geocodeCacheGlobal.set(query.toLowerCase(), coordinate);
-      const bounds = Array.isArray(results[0].boundingbox) ? results[0].boundingbox.map(Number) : null;
+      const cleanName = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      const wantedName = cleanName(query.split(",")[0].replace(/\s*\(\d{4,5}\)\s*$/, "").trim());
+      const isPolygon = (item: any) => item?.geojson && (item.geojson.type === "Polygon" || item.geojson.type === "MultiPolygon");
+      const inSupportedCountry = (item: any) => ["fr", "be"].includes(String(item?.address?.country_code || "").toLowerCase());
+      const requestedPostcode = query.match(/\b\d{4,5}\b/)?.[0];
+      const exactNameMatches = communeBoundary ? results.filter((item: any) =>
+        inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
+      ) : [];
+      const contextualMatches = requestedPostcode
+        ? exactNameMatches.filter((item: any) =>
+            cleanName(String(item?.address?.postcode || "")) === requestedPostcode
+          )
+        : exactNameMatches;
+      const uniqueOsmResults = (items: any[]) => [...new Map(
+        items.map((item: any) => [String(item.osm_type || "") + ":" + String(item.osm_id || ""), item])
+      ).values()];
+      const uniqueMatches = uniqueOsmResults(contextualMatches);
+      const boundaryMatches = uniqueMatches.filter((item: any) =>
+        item.category === "boundary" && item.type === "administrative" && isPolygon(item)
+      );
+      // Seul un contour administratif peut servir de géofence de commune.
+      // Un autre polygone (parc, zone, propriété...) ne doit jamais être accepté.
+      // En cas d'homonymes, ne jamais choisir arbitrairement une autre commune.
+      const exactBoundary = boundaryMatches.length === 1 ? boundaryMatches[0] : undefined;
+      const exactPlace = uniqueMatches.length === 1 ? uniqueMatches[0] : undefined;
+      if (communeBoundary && !exactBoundary && !exactPlace) return null;
+      const selected = exactBoundary || exactPlace || results[0];
+      const coordinate: [number, number] = [Number(selected.lon), Number(selected.lat)];
+      geocodeCacheGlobal.set(cacheKey, coordinate);
+      const bounds = Array.isArray(selected.boundingbox) ? selected.boundingbox.map(Number) : null;
       let radiusMeters = 50;
       if (bounds?.length === 4 && bounds.every(Number.isFinite)) {
         const [south, north, west, east] = bounds;
@@ -81,13 +117,13 @@ async function searchNominatim(query: string) {
         const halfDiagonal = Math.hypot(latDistance, lonDistance) / 2;
         radiusMeters = Math.max(50, Math.min(15000, Math.ceil(halfDiagonal + 100)));
       }
-      geofenceRadiusCache.set(query.toLowerCase(), radiusMeters);
-      const rawGeometry = results[0].geojson;
+      geofenceRadiusCache.set(cacheKey, radiusMeters);
+      const rawGeometry = communeBoundary && !exactBoundary ? undefined : selected.geojson;
       const geofenceGeoJSON = rawGeometry && (rawGeometry.type === "Polygon" || rawGeometry.type === "MultiPolygon")
         ? rawGeometry as GeofenceGeoJSON
         : undefined;
-      if (geofenceGeoJSON) geofenceGeometryCache.set(query.toLowerCase(), geofenceGeoJSON);
-      return { ...(results[0] as { lon: string; lat: string }), geofenceRadiusMeters: radiusMeters, geofenceGeoJSON };
+      if (geofenceGeoJSON) geofenceGeometryCache.set(cacheKey, geofenceGeoJSON);
+      return { ...(selected as { lon: string; lat: string }), geofenceRadiusMeters: radiusMeters, geofenceGeoJSON };
     }
     return null;
   });
@@ -175,6 +211,23 @@ export async function POST(request: Request) {
       return Response.json({ error: "Ajoute entre 1 et 20 étapes pour calculer le parcours." }, { status: 400 });
     }
     const names = [DEPOT, ...stops.map((stop) => String(stop.place || "").trim())];
+    const mapPoints = Array.isArray(body?.mapPoints) ? body.mapPoints.filter((point: any) =>
+      point && ["Dépôt", "Chargement", "Livraison"].includes(point.kind) &&
+      typeof point.name === "string" &&
+      Number.isFinite(Number(point.latitude)) && Number(point.latitude) >= -90 && Number(point.latitude) <= 90 &&
+      Number.isFinite(Number(point.longitude)) && Number(point.longitude) >= -180 && Number(point.longitude) <= 180 &&
+      Number.isFinite(Number(point.radius_m)) && Number(point.radius_m) >= 10 && Number(point.radius_m) <= 20000
+    ) : [];
+    const normalizePointName = (value: string) => {
+      const normalized = value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+      // « Dompierre » est le nom court utilisé sur les feuilles et dans les messages
+      // pour désigner la carrière située au 77 chemin de Dompierre.
+      // Variantes réellement saisies dans l'éditeur : « carrière Dompierre »,
+      // « carrière de Dompierre », « carrières de Limont-Fontaine », ACBS, etc.
+      if (normalized.includes("dompierre")) return "carrierededompierre";
+      if (normalized.includes("limontfontaine") || normalized === "acbs" || normalized === "cbs" || normalized === "carrieresdubassindelasambre") return "carrieredelimontfontaine";
+      return normalized.replace(/^carrieres(?=de)/, "carriere");
+    };
     if (names.some((name) => !name)) {
       return Response.json({ error: "Une étape ne contient pas de lieu." }, { status: 400 });
     }
@@ -183,13 +236,35 @@ export async function POST(request: Request) {
     const geofenceRadii: number[] = [];
     const geofenceGeometries: (GeofenceGeoJSON | null)[] = [];
     const geocodeCache = new Map<string, [number, number]>();
-    for (const name of names) {
+    for (let nameIndex = 0; nameIndex < names.length; nameIndex++) {
+      const name = names[nameIndex];
       const normalized = name.toLowerCase();
-      const cachedCoordinate = geocodeCache.get(normalized);
+      const isDepot = nameIndex === 0;
+      const isDelivery = stops[nameIndex - 1]?.kind === "Livraison";
+      const pointKind = isDepot ? "Dépôt" : String(stops[nameIndex - 1]?.kind || "Étape");
+      const pointOverride = mapPoints.find((point: any) =>
+        point.kind === pointKind && (
+          pointKind === "Dépôt" ||
+          normalizePointName(point.name) === normalizePointName(name)
+        )
+      );
+      // Un point de dépôt ou de chargement déjà corrigé par l'administrateur
+      // est une source fiable : ne pas relancer Nominatim pour ce lieu.
+      // Les livraisons continuent toutefois à récupérer le polygone réel de la commune.
+      if (pointOverride && !isDelivery) {
+        const coordinate: [number, number] = [Number(pointOverride.longitude), Number(pointOverride.latitude)];
+        coordinates.push(coordinate);
+        geofenceRadii.push(Number(pointOverride.radius_m));
+        geofenceGeometries.push(null);
+        geocodeCache.set(normalized + "|place", coordinate);
+        continue;
+      }
+      const cacheKey = normalized + (isDelivery ? "|commune" : "|place");
+      const cachedCoordinate = geocodeCache.get(cacheKey);
       if (cachedCoordinate) {
         coordinates.push(cachedCoordinate);
-        geofenceRadii.push(geofenceRadiusCache.get(normalized) ?? 50);
-        geofenceGeometries.push(geofenceGeometryCache.get(normalized) ?? null);
+        geofenceRadii.push(geofenceRadiusCache.get(cacheKey) ?? 50);
+        geofenceGeometries.push(geofenceGeometryCache.get(cacheKey) ?? null);
         continue;
       }
       const placeAliases: Record<string, string> = {
@@ -200,7 +275,9 @@ export async function POST(request: Request) {
         "cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
         "carrière cbs": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
         "carrieres du bassin de la sambre": "Carrières du Bassin de la Sambre, Chemin des Paquiers, 59330 Limont-Fontaine, France",
-        "carrière de dompierre": "Société des Carrières de Dompierre, La Custodelle, 59440 Dompierre-sur-Helpe, France",
+        "dompierre": "77 Chemin de Dompierre, 59440 Dompierre-sur-Helpe, France",
+        "carrière de dompierre": "77 Chemin de Dompierre, 59440 Dompierre-sur-Helpe, France",
+        "carriere de dompierre": "77 Chemin de Dompierre, 59440 Dompierre-sur-Helpe, France",
         "bocahut — haut-lieu (59440)": "Carrières Bocahut, 22 Route de Cartignies, 59440 Haut-Lieu, France",
         "bocahut — glageon (59132)": "Carrière du Caillot, 29 Rue du Calvaire, 59132 Glageon, France",
         "secab — bellignies (59570)": "SECAB, CD 224, 59570 Bellignies, France",
@@ -259,8 +336,7 @@ export async function POST(request: Request) {
         "nexstone — carrière de lihons (80320)": "Lihons, Somme, France",
         "nexstone — carrière du tillet (60660)": "Cires-lès-Mello, Oise, France",
       };
-      const isDepot = name === DEPOT;
-      const query = isDepot ? DEPOT : (placeAliases[normalized] || name + ", Nord, France");
+      const query = isDepot ? DEPOT : (placeAliases[normalized] || (isDelivery ? name : name + ", Nord, France"));
       const fallbackQueries = isDepot
         ? [
             "DISPO TRANS, 87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France",
@@ -279,26 +355,26 @@ export async function POST(request: Request) {
       const candidates = [query, ...fallbackQueries].filter((value, index, all) => Boolean(value) && all.indexOf(value) === index);
       let found: { lon: string; lat: string; geofenceRadiusMeters?: number; geofenceGeoJSON?: GeofenceGeoJSON } | null = null;
       for (const candidate of candidates) {
-        const result = await searchNominatim(candidate);
+        const result = await searchNominatim(candidate, isDelivery);
         if (result) {
           found = result;
           break;
         }
       }
       if (!found) throw new Error("Lieu introuvable : " + name + ". Vérifie son orthographe ou précise la commune.");
-      const coordinate: [number, number] = [Number(found.lon), Number(found.lat)];
-      const geofenceRadius = found.geofenceRadiusMeters ?? geofenceRadiusCache.get(candidates[0].toLowerCase()) ?? 50;
+      const coordinate: [number, number] = pointOverride
+        ? [Number(pointOverride.longitude), Number(pointOverride.latitude)]
+        : [Number(found.lon), Number(found.lat)];
+      const geofenceRadius = pointOverride
+        ? Number(pointOverride.radius_m)
+        : found.geofenceRadiusMeters ?? geofenceRadiusCache.get(candidates[0].toLowerCase()) ?? 50;
       coordinates.push(coordinate);
       geofenceRadii.push(geofenceRadius);
       geofenceGeometries.push(found.geofenceGeoJSON ?? null);
-      geocodeCache.set(normalized, coordinate);
-      geocodeCacheGlobal.set(candidates[0].toLowerCase(), coordinate);
-      geofenceRadiusCache.set(normalized, geofenceRadius);
-      geofenceRadiusCache.set(candidates[0].toLowerCase(), geofenceRadius);
-      if (found.geofenceGeoJSON) {
-        geofenceGeometryCache.set(normalized, found.geofenceGeoJSON);
-        geofenceGeometryCache.set(candidates[0].toLowerCase(), found.geofenceGeoJSON);
-      }
+      geocodeCache.set(cacheKey, coordinate);
+      geocodeCacheGlobal.set(cacheKey, coordinate);
+      geofenceRadiusCache.set(cacheKey, geofenceRadius);
+      if (found.geofenceGeoJSON) geofenceGeometryCache.set(cacheKey, found.geofenceGeoJSON);
     }
 
     const coordString = coordinates.map(([lon, lat]) => lon + "," + lat).join(";");
@@ -334,7 +410,11 @@ export async function POST(request: Request) {
     const speedLimitInfo = await readRouteSpeedLimits(route.geometry.coordinates as [number, number][]);
 
     return Response.json({
-      depot: { name: DEPOT, coordinate: coordinates[0] },
+      depot: {
+        name: DEPOT,
+        coordinate: coordinates[0],
+        geofenceRadiusMeters: mapPoints.find((point: any) => point.kind === "Dépôt")?.radius_m ?? 500,
+      },
       stops: stops.map((stop, index) => ({
         kind: stop.kind || "Étape",
         place: stop.place,
