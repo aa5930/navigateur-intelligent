@@ -110,10 +110,6 @@ footer{display:flex;justify-content:space-between;align-items:center;color:#7184
 .navigation-progress{height:5px;background:#293b4e;border-radius:8px;overflow:hidden}
 .navigation-progress span{display:block;height:100%;background:var(--accent);transition:width .2s}
 .navigation-actions{display:flex;flex-direction:column;gap:9px;margin-top:13px}
-.traffic-voice-controls{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:12px;border:1px solid rgba(168,240,120,.2);border-radius:11px;background:rgba(11,20,35,.55)}
-.traffic-voice-controls label{font-size:10px;font-weight:800;letter-spacing:.4px;color:#d9e5ef}
-.traffic-voice-controls select{width:100%;min-height:42px;padding:9px 11px;border:1px solid #40536a;border-radius:9px;background:#0b1423;color:#f4f8fc;font-size:12px}
-.traffic-voice-controls small{font-size:10px;line-height:1.5;color:var(--muted)}
 .navigation-maps-link{display:block;text-align:center;text-decoration:none;background:#20384f;color:#d9ecf7;padding:12px;border-radius:9px;font-size:11px;font-weight:700}
 .navigation-hint{font-size:10px;color:var(--muted);text-align:center}
 .complete-step,.tour-finished button{border:0;background:var(--accent);color:#132331;padding:12px;border-radius:9px;font-size:11px;font-weight:800;cursor:pointer}
