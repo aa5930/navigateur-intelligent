@@ -536,6 +536,9 @@ export default function NavigationMode({
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
           cache: "no-store",
+          // Une requête bloquée ne doit jamais laisser le mode conduite en
+          // état « analyse » sans fin. Le serveur dispose d'un délai plus court.
+          signal: AbortSignal.timeout(75000),
           body: JSON.stringify({ geometry: routeGeometry }),
         });
         const data = await response.json().catch(() => ({}));
@@ -668,7 +671,12 @@ export default function NavigationMode({
           setTrafficMonitorStatus("Surveillance active · " + incidents.length + " perturbation(s) suivie(s) · contrôle actualisé.");
         }
       } catch (error) {
-        setTrafficMonitorStatus("Surveillance active · erreur d’analyse : " + (error instanceof Error ? error.message : "trafic indisponible"));
+        const message = error instanceof Error && error.name === "TimeoutError"
+          ? "Le serveur n’a pas terminé l’analyse dans le délai de 75 secondes."
+          : error instanceof Error
+            ? error.message
+            : "trafic indisponible";
+        setTrafficMonitorStatus("Surveillance active · erreur d’analyse : " + message);
       } finally {
         trafficPollBusyRef.current = false;
         setTrafficAnalysisInProgress(false);

@@ -241,10 +241,12 @@ export async function POST(request: Request) {
   try {
     const boxes = routeBoundingBoxes(route);
     const allIncidents = new Map<string, Incident>();
-    for (const box of boxes) {
+    // Interroger les zones en parallèle : une route longue ne doit pas attendre
+    // la fin de chaque requête TomTom avant de commencer la suivante.
+    const boxResults = await Promise.all(boxes.map(async (box) => {
       const areaKm2 = (box[2] - box[0]) * 111.32 * Math.cos(((box[1] + box[3]) / 2) * Math.PI / 180) * (box[3] - box[1]) * 110.54;
       if (areaKm2 > 10000) {
-        return Response.json({ error: "Le parcours couvre une zone trop étendue pour une seule analyse. Essaie de diviser la tournée en plusieurs trajets." }, { status: 422 });
+        throw new Error("Le parcours couvre une zone trop étendue pour une seule analyse. Essaie de diviser la tournée en plusieurs trajets.");
       }
       const params = new URLSearchParams({
         apiVersion: "2",
@@ -275,14 +277,16 @@ export async function POST(request: Request) {
       }
       if (!response) throw requestError instanceof Error ? requestError : new Error("TomTom n’a pas répondu.");
       if (response.status === 429) {
-        return Response.json({ error: "TomTom limite temporairement les requêtes. Trois tentatives ont été effectuées ; relance l’analyse dans un instant." }, { status: 429 });
+        throw new Error("TomTom limite temporairement les requêtes. Trois tentatives ont été effectuées ; relance l’analyse dans un instant.");
       }
       if (!response.ok) {
         const details = await response.json().catch(() => ({}));
-        const message = details?.detailedError?.message || "TomTom a refusé la demande (" + response.status + "). Vérifie que la clé autorise Traffic Incidents Orbis v2.";
-        return Response.json({ error: message }, { status: response.status >= 500 ? 502 : 400 });
+        throw new Error(details?.detailedError?.message || "TomTom a refusé la demande (" + response.status + "). Vérifie que la clé autorise Traffic Incidents Orbis v2.");
       }
-      const data = await response.json();
+      return await response.json();
+    }));
+
+    for (const data of boxResults) {
       for (const item of Array.isArray(data?.incidents) ? data.incidents : []) {
         const properties = item?.properties ?? {};
         const coordinates = flattenCoordinates(item?.geometry?.coordinates);
