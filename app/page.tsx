@@ -768,7 +768,7 @@ export default function Home() {
               <strong>Incidents sur ton parcours</strong>
               <p>{trafficIncidentMessage || (trafficIncidentStatus === "loading" ? "Analyse en cours…" : "L’analyse des incidents n’a pas encore été lancée.")}</p>
               {trafficIncidentStatus === "loading" && <p className="traffic-analysis-live" role="status">⏳ Le serveur contrôle les bouchons et les incidents sur le parcours. Le résultat s’affichera dès que TomTom aura répondu.</p>}
-              {trafficIncidentStatus === "error" && <button type="button" className="account-secondary" onClick={() => void analyzeRouteTraffic(routePreview.geometry)} disabled={trafficIncidentStatus === "loading"}>Relancer l’analyse du trafic</button>}
+              {trafficIncidentStatus === "error" && <button type="button" className="account-secondary" onClick={() => void analyzeRouteTraffic(routePreview.geometry)}>Relancer l’analyse du trafic</button>}
               {trafficIncidents.length > 0 && <ul className="speed-limit-list">
                 {trafficIncidents.map((incident) => {
                   const categories: Record<string, string> = {
