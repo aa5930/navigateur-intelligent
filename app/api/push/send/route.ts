@@ -3,7 +3,7 @@ import webpush from "web-push";
 
 export const dynamic = "force-dynamic";
 
-const allowedEvents = new Set(["tour_completed", "traffic_alert", "route_update"]);
+const allowedEvents = new Set(["tour_completed", "traffic_alert", "route_update", "test"]);
 
 export async function POST(request: Request) {
   const authorization = request.headers.get("authorization") ?? "";
