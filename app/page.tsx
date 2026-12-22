@@ -13,7 +13,7 @@ type ParsedPlan = { day: string; departure: string; origin: string; missions: st
 type TrafficData = { area: string; status: string; label: string; counts: Record<string, number>; total: number; publicationTime: string | null; source: string };
 type RoutePreview = {
   depot: { name: string; coordinate: [number, number] };
-  stops: { kind: string; place: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][][] | number[][][] } | null }[];
+  stops: { kind: string; place: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] } | null }[];
   geometry: [number, number][];
   distanceKm: number;
   durationMinutes: number;
