@@ -8,7 +8,7 @@ type Props = {
   geometry: [number, number][];
   markers: { name: string; kind: string; coordinate: [number, number]; geofenceRadiusMeters?: number; geofenceGeoJSON?: { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] } }[];
   currentPosition?: Position | null;
-  deliveryZone?: { center: [number, number]; radiusMeters: number; geoJSON?: { type: "Polygon" | "MultiPolygon"; coordinates: number[][][][] | number[][][] } } | null;
+  deliveryZone?: { center: [number, number]; radiusMeters: number; geoJSON?: { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] } } | null;
   followCurrentPosition?: boolean;
   trafficEnabled?: boolean;
 };
