@@ -287,10 +287,18 @@ export default function Home() {
     setRouteLoading(true);
     setRouteError("");
     try {
+      const supabase = getSupabaseBrowserClient();
+      let mapPoints: { name: string; kind: string; latitude: number; longitude: number; radius_m: number }[] = [];
+      if (supabase) {
+        const { data: savedPoints } = await supabase
+          .from("map_points")
+          .select("name,kind,latitude,longitude,radius_m");
+        mapPoints = (savedPoints ?? []) as typeof mapPoints;
+      }
       const response = await fetch("/api/itineraire", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stops: routeStops }),
+        body: JSON.stringify({ stops: routeStops, mapPoints }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Calcul du trajet impossible.");
@@ -389,7 +397,7 @@ export default function Home() {
     <main className="shell">
       <header className="topbar">
         <a className="brand" href="#" aria-label="Trajet accueil"><span className="brand-mark">T</span><span>trajet<span className="brand-dot">.</span></span></a>
-        <span className="top-pill"><span className="pulse" /> BÊTA</span>
+        <div className="home-top-actions"><a className="point-editor-shortcut" href="/edition">Modifier les points GPS ↗</a><span className="top-pill"><span className="pulse" /> BÊTA</span></div>
       </header>
 
       <AccountHistory
