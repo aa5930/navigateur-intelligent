@@ -149,19 +149,31 @@ export async function POST(request: Request) {
         bbox: box.join(","),
         timeValidity: "present",
       });
-      const response = await fetch("https://api.tomtom.com/maps/orbis/traffic/incidents/details?" + params.toString(), {
-        headers: {
-          "TomTom-Api-Key": apiKey,
-          "TomTom-Api-Version": "2",
-          "Accept": "application/json",
-          "Accept-Language": "fr-FR",
-          "Attributes": "incidents(type,geometry(type,coordinates),properties(id,iconCategory,magnitudeOfDelay,events(description),from,to,lengthInMeters,delayInSeconds,roadNumbers,lastReportTime))",
-        },
-        cache: "no-store",
-        signal: AbortSignal.timeout(12000),
-      });
+      let response: Response | null = null;
+      let requestError: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await fetch("https://api.tomtom.com/maps/orbis/traffic/incidents/details?" + params.toString(), {
+            headers: {
+              "TomTom-Api-Key": apiKey,
+              "TomTom-Api-Version": "2",
+              "Accept": "application/json",
+              "Accept-Language": "fr-FR",
+              "Attributes": "incidents(type,geometry(type,coordinates),properties(id,iconCategory,magnitudeOfDelay,events(description),from,to,lengthInMeters,delayInSeconds,roadNumbers,lastReportTime))",
+            },
+            cache: "no-store",
+            signal: AbortSignal.timeout(18000),
+          });
+          if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
+        } catch (error) {
+          requestError = error;
+          if (attempt === 2) throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 700 * (attempt + 1)));
+      }
+      if (!response) throw requestError instanceof Error ? requestError : new Error("TomTom n’a pas répondu.");
       if (response.status === 429) {
-        return Response.json({ error: "La limite temporaire de requêtes TomTom est atteinte. Réessaie un peu plus tard." }, { status: 429 });
+        return Response.json({ error: "TomTom limite temporairement les requêtes. Trois tentatives ont été effectuées ; relance l’analyse dans un instant." }, { status: 429 });
       }
       if (!response.ok) {
         const details = await response.json().catch(() => ({}));
