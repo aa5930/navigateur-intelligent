@@ -219,14 +219,14 @@ export default function NavigationMode({
     (isDepotStep ? movementStatus === "À l’arrêt" && insideDeliveryZone : true);
   const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : (currentDeliveryMarker?.geofenceRadiusMeters ?? DELIVERY_ZONE_RADIUS_METERS);
   const deliveryZone = currentDeliveryMarker
-    ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius, geoJSON: currentDeliveryMarker.geofenceGeoJSON }
+    ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius, geoJSON: isDepotStep ? undefined : currentDeliveryMarker.geofenceGeoJSON }
     : null;
   useEffect(() => {
     if (!position || !currentDeliveryMarker || gpsAccuracy === null || gpsAccuracy > MAX_GPS_ACCURACY_METERS) {
       setInsideDeliveryZone(false);
       return;
     }
-    if (currentDeliveryMarker.geofenceGeoJSON) {
+    if (!isDepotStep && currentDeliveryMarker.geofenceGeoJSON) {
       setInsideDeliveryZone(pointInGeofence(
         position.longitude,
         position.latitude,
@@ -239,7 +239,7 @@ export default function NavigationMode({
       longitude: currentDeliveryMarker.coordinate[0],
     });
     setInsideDeliveryZone(distance <= currentZoneRadius);
-  }, [position, currentDeliveryMarker, currentStep?.kind, gpsAccuracy, currentZoneRadius]);
+  }, [position, currentDeliveryMarker, currentStep?.kind, isDepotStep, gpsAccuracy, currentZoneRadius]);
 
   // Chronomètre passif : il démarre après confirmation GPS d’un arrêt dans un rayon
   // de 50 m du chargement ou de la livraison. À la fin, l'étape avance automatiquement.
