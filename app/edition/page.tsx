@@ -26,6 +26,13 @@ export default function PointEditorPage() {
   const [message,setMessage] = useState("");
 
   const selected = points.find(point=>point.id===selectedId) ?? null;
+  const auditRows = points.map(point => {
+    const routePoint = recentPoints.find(item => item.kind === point.kind && (point.kind === "Dépôt" || item.name.trim().toLocaleLowerCase("fr") === point.name.trim().toLocaleLowerCase("fr")));
+    if (!routePoint) return { point, status: "unknown" as const, detail: "Pas encore présent dans le dernier aperçu de trajet." };
+    const samePosition = Math.abs(routePoint.latitude - point.latitude) < 0.000001 && Math.abs(routePoint.longitude - point.longitude) < 0.000001;
+    const sameRadius = Number(routePoint.radius_m) === Number(point.radius_m);
+    return { point, status: samePosition && sameRadius ? "ok" as const : "mismatch" as const, detail: !samePosition && !sameRadius ? "Coordonnées et rayon différents de la dernière tournée." : !samePosition ? "Coordonnées différentes de la dernière tournée." : "Rayon différent de la dernière tournée." };
+  });
   const authArgs = {p_username:username,p_password:password};
 
   const loadPoints = useCallback(async () => {
@@ -108,6 +115,7 @@ export default function PointEditorPage() {
       <label>Mot de passe<input type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)} placeholder="Mot de passe" required /></label>
       <button className="point-editor-primary" type="submit">Se connecter</button>{message&&<p className="point-editor-message" role="status">{message}</p>}
     </form> : <><div className="point-editor-session"><span>Connecté : <strong>{username}</strong></span><button className="point-editor-secondary" onClick={signOut}>Se déconnecter</button></div>
+      <section className="point-editor-panel" aria-live="polite"><div className="point-editor-form-heading"><h2>Contrôle des points GPS</h2><button className="point-editor-secondary" onClick={loadPoints}>Relire la base</button></div><p>Comparaison entre les valeurs enregistrées et celles mémorisées lors du dernier aperçu de trajet sur cet appareil.</p>{auditRows.map(({point,status,detail})=><div key={point.id} className="point-editor-item"><span><strong>{point.name} · {point.kind}</strong><small>Base : {point.latitude}, {point.longitude} · rayon {point.radius_m} m</small><small>{detail}</small></span><strong>{status==="ok"?"Conforme":status==="mismatch"?"Écart":"À vérifier"}</strong></div>)}</section>
       <div className="point-editor-layout">
         <aside className="point-editor-panel point-editor-list"><div className="point-editor-list-heading"><h2>Points enregistrés</h2><button className="point-editor-secondary" onClick={newPoint}>+ Nouveau</button></div>
           {recentPoints.length>0&&<div className="point-editor-recent"><strong>Dernière tournée calculée</strong>{recentPoints.map((point,index)=><button key={point.kind+point.name+index} className="point-editor-item" onClick={()=>chooseRecentPoint(point)}><span><strong>{point.name}</strong><small>{point.kind} · point calculé</small></span><span>＋</span></button>)}</div>}
