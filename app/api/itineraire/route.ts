@@ -82,7 +82,7 @@ async function searchNominatim(query: string, communeBoundary = false) {
       const wantedName = cleanName(query.split(",")[0].replace(/\s*\(\d{4,5}\)\s*$/, "").trim());
       const isPolygon = (item: any) => item?.geojson && (item.geojson.type === "Polygon" || item.geojson.type === "MultiPolygon");
       const inSupportedCountry = (item: any) => ["fr", "be"].includes(String(item?.address?.country_code || "").toLowerCase());
-      const requestedPostcode = query.match(/\\b\\d{5}\\b/)?.[0];
+      const requestedPostcode = query.match(/\b\d{4,5}\b/)?.[0];
       const exactNameMatches = communeBoundary ? results.filter((item: any) =>
         inSupportedCountry(item) && cleanName(String(item.name || "")) === wantedName
       ) : [];
