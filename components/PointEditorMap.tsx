@@ -25,10 +25,23 @@ export default function PointEditorMap({ latitude, longitude, radius, onPosition
       if (cancelled || !element.current) return;
       const map = L.map(element.current, { scrollWheelZoom: true }).setView([latitude, longitude], 16);
       mapRef.current = map;
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      const streets = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 20,
         attribution: '&copy; OpenStreetMap',
-      }).addTo(map);
+      });
+      const satellite = L.tileLayer(
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        {
+          maxZoom: 19,
+          attribution: 'Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+        }
+      );
+      streets.addTo(map);
+      L.control.layers(
+        { "Plan": streets, "Satellite": satellite },
+        {},
+        { collapsed: false, position: "topright" }
+      ).addTo(map);
       const marker = L.marker([latitude, longitude], { draggable: true }).addTo(map);
       markerRef.current = marker;
       marker.on("dragend", () => {
