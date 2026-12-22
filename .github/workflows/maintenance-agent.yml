@@ -1,0 +1,66 @@
+name: Maintenance Agent — surveillance
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: maintenance-agent-monitor
+  cancel-in-progress: true
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérifier les secrets de surveillance
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          AGENT_SECRET: ${{ secrets.MAINTENANCE_AGENT_SECRET }}
+        run: |
+          if [ -z "$AGENT_SECRET" ]; then
+            echo "::error::Le secret MAINTENANCE_AGENT_SECRET manque dans GitHub Actions."
+            exit 1
+          fi
+          if [ -z "$SITE_URL" ]; then
+            echo "SITE_URL absent : utilisation de l'adresse de production."
+          fi
+
+      - name: Contrôler les services de production
+        id: health
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          AGENT_SECRET: ${{ secrets.MAINTENANCE_AGENT_SECRET }}
+        run: |
+          BASE_URL="${SITE_URL:-https://navigateur-intelligent.onrender.com}"
+          CODE=$(curl --silent --show-error --max-time 60 \
+            --output health.json --write-out "%{http_code}" \
+            --header "Authorization: Bearer $AGENT_SECRET" \
+            "$BASE_URL/api/maintenance-agent/health" || true)
+          echo "HTTP status: $CODE"
+          if [ -f health.json ]; then
+            jq . health.json
+          fi
+          if [ "$CODE" != "200" ]; then
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "failed=false" >> "$GITHUB_OUTPUT"
+
+      - name: Ouvrir un incident GitHub si nécessaire
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          EXISTING=$(gh issue list --state open --search '"[Maintenance Agent]" in:title' --json number --jq '.[0].number // empty')
+          if [ -z "$EXISTING" ]; then
+            gh issue create \
+              --title "[Maintenance Agent] Contrôle de production en échec" \
+              --body "La surveillance automatique n'a pas pu valider tous les services de production. Consulte l'exécution GitHub Actions associée pour le détail des contrôles. Aucun correctif automatique n'a été appliqué."
+          else
+            echo "Un incident de surveillance est déjà ouvert : #$EXISTING"
+          fi
