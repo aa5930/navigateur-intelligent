@@ -564,7 +564,7 @@ export default function NavigationMode({
           <span className="navigation-kicker">MODE GPS + TOURNÉE</span>
           <h3>Suivre ma tournée</h3>
         </div>
-        <div className="navigation-heading-actions"><span className={active ? "gps-state gps-on" : "gps-state"}>{active ? "GPS actif" : "En pause"}</span>{expanded && <button type="button" className="navigation-collapse" onClick={() => setExpanded(false)}>Réduire ↓</button>}</div>
+        <div className="navigation-heading-actions"><span className={active ? "gps-state gps-on" : "gps-state"}>{active ? "GPS actif" : "En pause"}</span>{active && <span className={trafficMonitorStatus.includes("analyse du trafic") || trafficMonitorStatus.includes("attente de la première position") ? "gps-state traffic-monitor-state traffic-monitor-pending" : trafficMonitorStatus.startsWith("Surveillance active") ? "gps-state traffic-monitor-state gps-on" : "gps-state traffic-monitor-state"} role="status" aria-live="polite" title={trafficMonitorStatus}>{trafficMonitorStatus.includes("analyse du trafic") ? "Trafic : analyse…" : trafficMonitorStatus.includes("attente de la première position") ? "Trafic : attente GPS" : trafficMonitorStatus.startsWith("Surveillance active") ? "Trafic : surveillance active" : trafficMonitorStatus.startsWith("Surveillance en pause") ? "Trafic : en pause" : trafficMonitorStatus.includes("erreur") || trafficMonitorStatus.includes("indisponible") ? "Trafic : erreur" : "Trafic : démarrage…"}</span>}{expanded && <button type="button" className="navigation-collapse" onClick={() => setExpanded(false)}>Réduire ↓</button>}</div>
       </div>
 
       {!active ? (
