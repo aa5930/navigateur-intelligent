@@ -380,7 +380,7 @@ export default function Home() {
         setTrafficIncidentStatus("ready");
         setTrafficIncidentMessage(incidents.length
           ? incidents.length + " perturbation(s) repérée(s) à proximité du parcours."
-          : "Aucun incident TomTom repéré à proximité du parcours au moment de l’analyse.");
+          : "Aucun incident TomTom détecté sur les routes de ton parcours au moment de l’analyse.");
         const supabase = getSupabaseBrowserClient();
         const { data: { session } } = await supabase?.auth.getSession() ?? { data: { session: null } };
         if (session) {
@@ -416,6 +416,8 @@ export default function Home() {
           } else {
             setTrafficIncidentMessage((current) => current + " · Aucun appareil inscrit n’a reçu la notification. Vérifie les notifications dans Paramètres.");
           }
+        } else {
+          setTrafficIncidentMessage((current) => current + " · Notification non envoyée : aucune session de compte active. Reconnecte-toi puis relance l’aperçu.");
         }
       } catch (incidentError) {
         setTrafficIncidentStatus("error");
