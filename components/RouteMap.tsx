@@ -128,17 +128,21 @@ export default function RouteMap({
             fillOpacity: 0.045,
           }).addTo(activeMap);
         }
-        const circle = L.circleMarker([lat, lon], {
-          radius: isDepot ? 9 : 7,
-          color: "#0b1423",
-          weight: 2,
-          fillColor: isDepot ? "#a8f078" : marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
-          fillOpacity: 1,
-        }).addTo(activeMap);
-        circle.bindPopup(
-          "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
-            + (!isDepot && marker.kind === "Chargement" ? "<br/>Zone GPS autour de l’adresse : " + 100 + " m" : !isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
-        );
+        // Une livraison avec contour communal est représentée par son contour seul :
+        // ne pas ajouter de point au centre de la commune.
+        if (marker.kind !== "Livraison" || !marker.geofenceGeoJSON) {
+          const circle = L.circleMarker([lat, lon], {
+            radius: isDepot ? 9 : 7,
+            color: "#0b1423",
+            weight: 2,
+            fillColor: isDepot ? "#a8f078" : marker.kind === "Chargement" ? "#70c8ff" : "#ffca72",
+            fillOpacity: 1,
+          }).addTo(activeMap);
+          circle.bindPopup(
+            "<strong>" + escapePopup(isDepot ? "Dépôt" : marker.kind) + "</strong><br/>" + escapePopup(marker.name)
+              + (!isDepot && marker.kind === "Chargement" ? "<br/>Zone GPS autour de l’adresse : " + 100 + " m" : !isDepot && marker.geofenceGeoJSON ? "<br/>Contour cartographique OpenStreetMap" : !isDepot && marker.geofenceRadiusMeters ? "<br/>Zone de secours : " + Math.round(marker.geofenceRadiusMeters) + " m" : ""),
+          );
+        }
       });
 
       if (deliveryZone) {
