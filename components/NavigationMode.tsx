@@ -761,6 +761,12 @@ export default function NavigationMode({
   const isTimedStop = currentStep?.kind === "Chargement" || isDeliveryStep || isDepotStep;
   const timerDurationMinutes = isDeliveryStep ? 1 : currentStep?.kind === "Chargement" ? 5 : isDepotStep ? 2 : 0;
   const timerDurationLabel = timerDurationMinutes + " minute" + (timerDurationMinutes > 1 ? "s" : "");
+  // Livraison et chargement : le compteur tourne jusqu'à 10 km/h inclus.
+  // Au-dessus de 10 km/h, il est remis à zéro. Le dépôt exige toujours un arrêt confirmé.
+  const timerSpeedAllowed = isDepotStep
+    ? movementStatus === "À l’arrêt"
+    : (isDeliveryStep || currentStep?.kind === "Chargement") && speedKmh !== null && speedKmh <= 10;
+  const timerConditionLabel = isDepotStep ? "arrêt complet" : "vitesse inférieure ou égale à 10 km/h";
   // Les étapes ordinaires peuvent être validées par un passager pendant le déplacement.
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
@@ -821,7 +827,7 @@ export default function NavigationMode({
     }
     const timedStop = isTimedStop;
     const gpsIsFresh = gpsFixAt !== null && Date.now() - gpsFixAt <= 20000;
-    const canContinue = active && gpsIsFresh && insideDeliveryZone && movementStatus === "À l’arrêt" && timedStop;
+    const canContinue = active && gpsIsFresh && insideDeliveryZone && timerSpeedAllowed && timedStop;
     if (!canContinue) {
       if (timerSource === "gps") {
         setTimerSource(null);
@@ -835,19 +841,19 @@ export default function NavigationMode({
       setTimerSeconds(timerDurationMinutes * 60);
       setTimerReady(false);
     }
-  }, [active, insideDeliveryZone, movementStatus, gpsFixAt, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind, timerDurationMinutes]);
+  }, [active, insideDeliveryZone, movementStatus, speedKmh, timerSpeedAllowed, gpsFixAt, timerSource, timerReady, timerSeconds, currentStep?.id, currentStep?.kind, timerDurationMinutes]);
 
   useEffect(() => {
-    if (!timerReady || timerSource !== "gps" || !active || gpsFixAt === null || Date.now() - gpsFixAt > 20000 || !insideDeliveryZone || movementStatus !== "À l’arrêt" || !isTimedStop) return;
-    // Validation automatique uniquement pour un arrêt réel, confirmé par GPS.
+    if (!timerReady || timerSource !== "gps" || !active || gpsFixAt === null || Date.now() - gpsFixAt > 20000 || !insideDeliveryZone || !timerSpeedAllowed || !isTimedStop) return;
+    // Validation automatique après le délai, à condition que la vitesse et la zone soient toujours conformes.
     completeCurrentStep();
-  }, [timerReady, timerSource, active, gpsFixAt, insideDeliveryZone, movementStatus, isTimedStop, currentStep?.id]);
+  }, [timerReady, timerSource, active, gpsFixAt, insideDeliveryZone, timerSpeedAllowed, isTimedStop, currentStep?.id]);
 
   useEffect(() => {
     if (!timerSource || timerSeconds <= 0) return;
     const timeout = window.setTimeout(() => {
       const latestFixAt = gpsFixAtRef.current;
-      if (latestFixAt === null || Date.now() - latestFixAt > 20000 || !active || !insideDeliveryZone || movementStatus !== "À l’arrêt") {
+      if (latestFixAt === null || Date.now() - latestFixAt > 20000 || !active || !insideDeliveryZone || !timerSpeedAllowed) {
         setTimerSource(null);
         setTimerSeconds(0);
         setTimerReady(false);
@@ -862,7 +868,7 @@ export default function NavigationMode({
       });
     }, 1000);
     return () => window.clearTimeout(timeout);
-  }, [timerSource, timerSeconds, active, insideDeliveryZone, movementStatus]);
+  }, [timerSource, timerSeconds, active, insideDeliveryZone, timerSpeedAllowed]);
 
   const mapsUrl =
     currentStep && position
