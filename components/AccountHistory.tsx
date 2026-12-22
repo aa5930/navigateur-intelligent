@@ -19,12 +19,14 @@ type HistoryTour = {
   title: string;
   plan_day: string | null;
   departure_time: string | null;
+  source_text: string | null;
   status: string;
   created_at: string;
   tour_stops: {
     position: number;
     kind: string;
     place: string;
+    detail: string | null;
     completed_at: string | null;
   }[];
 };
@@ -36,6 +38,8 @@ export default function AccountHistory({
   sourceText,
   routeSaveToken,
   onSavedTourIdChange,
+  onReplayTour,
+  navigationActive,
   view,
   visible,
 }: {
@@ -45,6 +49,14 @@ export default function AccountHistory({
   sourceText: string;
   routeSaveToken: number;
   onSavedTourIdChange: (id: string | null) => void;
+  onReplayTour: (tour: {
+    title: string;
+    planDay: string | null;
+    departureTime: string | null;
+    sourceText: string | null;
+    steps: TourStep[];
+  }) => void;
+  navigationActive: boolean;
   view: "connections" | "tours";
   visible: boolean;
 }) {
@@ -112,7 +124,7 @@ export default function AccountHistory({
     setHistoryLoading(true);
     const { data, error } = await supabase
       .from("tours")
-      .select("id,title,plan_day,departure_time,status,created_at,tour_stops(position,kind,place,completed_at)")
+      .select("id,title,plan_day,departure_time,source_text,status,created_at,tour_stops(position,kind,place,detail,completed_at)")
       .order("created_at", { ascending: false })
       .limit(30);
     if (error) {
@@ -349,11 +361,33 @@ export default function AccountHistory({
                   <ol>
                     {[...(tour.tour_stops ?? [])].sort((a, b) => a.position - b.position).map((stop) => (
                       <li key={stop.position}>
-                        <span><strong>{stop.kind}</strong> — {stop.place}</span>
+                        <span><strong>{stop.kind}</strong> — {stop.place}{stop.detail ? " — " + stop.detail : ""}</span>
                         {stop.completed_at ? <time>{new Date(stop.completed_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</time> : <small>Non confirmée</small>}
                       </li>
                     ))}
                   </ol>
+                  {navigationActive && <p className="history-replay-warning">Arrête d’abord le suivi GPS avant de recharger une tournée.</p>}
+                  <button
+                    type="button"
+                    className="account-secondary history-replay-button"
+                    disabled={busy || navigationActive || (tour.tour_stops?.length ?? 0) === 0}
+                    onClick={() => onReplayTour({
+                      title: tour.title,
+                      planDay: tour.plan_day,
+                      departureTime: tour.departure_time,
+                      sourceText: tour.source_text,
+                      steps: [...(tour.tour_stops ?? [])]
+                        .sort((a, b) => a.position - b.position)
+                        .map((stop, index) => ({
+                          id: "replay-" + tour.id + "-" + index,
+                          kind: stop.kind as TourStep["kind"],
+                          place: stop.place,
+                          ...(stop.detail ? { detail: stop.detail } : {}),
+                        })),
+                    })}
+                  >
+                    Recharger pour refaire cette tournée
+                  </button>
                 </details>
               ))}
             </div>
