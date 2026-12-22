@@ -46,7 +46,7 @@ function distanceFromRoute(point: Coordinate, route: Coordinate[]) {
   let nearest = Infinity;
   for (let i = 0; i < route.length - 1; i++) {
     nearest = Math.min(nearest, distanceToSegmentMeters(point, route[i], route[i + 1]));
-    if (nearest <= 1000) break;
+    if (nearest <= 100) break;
   }
   return nearest;
 }
@@ -124,7 +124,7 @@ export async function POST(request: Request) {
         const coordinates = flattenCoordinates(item?.geometry?.coordinates);
         if (!coordinates.length) continue;
         const nearest = Math.min(...coordinates.map((point) => distanceFromRoute(point, route)));
-        if (nearest > 1000) continue;
+        if (nearest > 100) continue;
         const id = String(properties.id || coordinates[0].join(",") + "|" + String(properties.iconCategory || "unknown"));
         const event = Array.isArray(properties.events) ? properties.events[0] : null;
         const incident: Incident = {
