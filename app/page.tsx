@@ -848,7 +848,7 @@ export default function Home() {
       <section className="panel route-panel">
         <div className="section-heading"><div><span className="step">03</span><h2>Ton itinéraire</h2></div><span className="live-tag">PRÊT À CALCULER</span></div>
         <p className="section-description">Le parcours commence toujours au dépôt, puis suit les chargements et livraisons dans l’ordre de la tournée.</p>
-        <button type="button" className="primary-button route-calculate" onClick={calculateRoute} disabled={routeLoading || (tourSteps.length === 0 && stops.length === 0)}>
+        <button type="button" className="primary-button route-calculate" onClick={() => void calculateRoute()} disabled={routeLoading || (tourSteps.length === 0 && stops.length === 0)}>
           <span>{routeLoading ? "Calcul du parcours…" : "Afficher l’aperçu de mon trajet"}</span><span className="button-arrow">⌖</span>
         </button>
         {routeError && <p className="route-error">{routeError}</p>}
