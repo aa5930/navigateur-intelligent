@@ -219,7 +219,11 @@ export default function NavigationMode({
   // Le retour au dépôt reste soumis à un arrêt confirmé dans la zone du dépôt.
   const canValidateCurrentStep = active &&
     (isDepotStep ? movementStatus === "À l’arrêt" && insideDeliveryZone : true);
-  const currentZoneRadius = isDepotStep ? DEPOT_ZONE_RADIUS_METERS : currentStep?.kind === "Chargement" ? LOADING_ZONE_RADIUS_METERS : (currentDeliveryMarker?.geofenceRadiusMeters ?? DELIVERY_ZONE_RADIUS_METERS);
+  const currentZoneRadius = isDepotStep
+    ? (currentDeliveryMarker?.geofenceRadiusMeters ?? DEPOT_ZONE_RADIUS_METERS)
+    : currentStep?.kind === "Chargement"
+      ? (currentDeliveryMarker?.geofenceRadiusMeters ?? LOADING_ZONE_RADIUS_METERS)
+      : (currentDeliveryMarker?.geofenceRadiusMeters ?? DELIVERY_ZONE_RADIUS_METERS);
   const deliveryZone = currentDeliveryMarker && (!isDeliveryStep || currentDeliveryMarker.geofenceGeoJSON)
     ? { center: currentDeliveryMarker.coordinate, radiusMeters: currentZoneRadius, geoJSON: isDepotStep || currentStep?.kind === "Chargement" ? undefined : currentDeliveryMarker.geofenceGeoJSON }
     : null;
