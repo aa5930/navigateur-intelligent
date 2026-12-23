@@ -39,6 +39,42 @@ type TrafficIncident = {
 
 const DEPOT_ADDRESS = "87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France";
 
+const SAVED_TOUR_SESSION_KEY = "trajet-saved-tour-session-v1";
+type SavedTourSession = {
+  savedAt: number;
+  routePreview: RoutePreview;
+  tourSteps: TourStep[];
+  stops: Stop[];
+  plan: ParsedPlan | null;
+  rawText: string;
+};
+
+function readSavedTourSession(): SavedTourSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SAVED_TOUR_SESSION_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as SavedTourSession;
+    if (!saved || !Number.isFinite(saved.savedAt) || Date.now() - saved.savedAt > 24 * 60 * 60 * 1000) {
+      window.localStorage.removeItem(SAVED_TOUR_SESSION_KEY);
+      return null;
+    }
+    const preview = saved.routePreview;
+    if (!preview || !Array.isArray(preview.geometry) || preview.geometry.length < 2 ||
+        !Number.isFinite(preview.distanceKm) || preview.distanceKm <= 0 || preview.distanceKm > 3000 ||
+        !preview.depot || !Array.isArray(preview.stops) || !Array.isArray(saved.tourSteps) ||
+        !Array.isArray(saved.stops)) {
+      window.localStorage.removeItem(SAVED_TOUR_SESSION_KEY);
+      return null;
+    }
+    return saved;
+  } catch {
+    window.localStorage.removeItem(SAVED_TOUR_SESSION_KEY);
+    return null;
+  }
+}
+
+
 /**
  * Réduit uniquement la géométrie transmise à l'analyse trafic.
  * L'aperçu et la navigation conservent le tracé OSRM complet.
@@ -284,22 +320,23 @@ export default function Home() {
     };
   }, []);
 
+  const restoredSession = useMemo(() => readSavedTourSession(), []);
   const [activeMenu, setActiveMenu] = useState<"dashboard" | "connections" | "tours" | "settings">("dashboard");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [stops, setStops] = useState<Stop[]>([]);
-  const [rawText, setRawText] = useState("");
+  const [stops, setStops] = useState<Stop[]>(() => restoredSession?.stops ?? []);
+  const [rawText, setRawText] = useState(() => restoredSession?.rawText ?? "");
   const [manualText, setManualText] = useState("");
   const [manualCity, setManualCity] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [message, setMessage] = useState("");
   const [fileName, setFileName] = useState("");
-  const [plan, setPlan] = useState<ParsedPlan | null>(null);
-  const [tourSteps, setTourSteps] = useState<TourStep[]>([]);
+  const [plan, setPlan] = useState<ParsedPlan | null>(() => restoredSession?.plan ?? null);
+  const [tourSteps, setTourSteps] = useState<TourStep[]>(() => restoredSession?.tourSteps ?? []);
   const [traffic, setTraffic] = useState<TrafficData | null>(null);
   const [trafficError, setTrafficError] = useState("");
   const [trafficLoading, setTrafficLoading] = useState(false);
-  const [routePreview, setRoutePreview] = useState<RoutePreview | null>(null);
+  const [routePreview, setRoutePreview] = useState<RoutePreview | null>(() => restoredSession?.routePreview ?? null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState("");
   const [trafficIncidents, setTrafficIncidents] = useState<TrafficIncident[]>([]);
@@ -385,6 +422,26 @@ export default function Home() {
     if (!base.length || base[base.length - 1].kind === "Retour au dépôt") return base;
     return [...base, { id: "return-depot", kind: "Retour au dépôt", place: DEPOT_ADDRESS }];
   }, [tourSteps, stops]);
+
+  useEffect(() => {
+    try {
+      if (!routePreview) {
+        window.localStorage.removeItem(SAVED_TOUR_SESSION_KEY);
+        return;
+      }
+      window.localStorage.setItem(SAVED_TOUR_SESSION_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        routePreview,
+        tourSteps,
+        stops,
+        plan,
+        rawText,
+      } satisfies SavedTourSession));
+    } catch {
+      // Si le stockage local est plein ou indisponible, la tournée reste utilisable
+      // pendant que la page demeure ouverte.
+    }
+  }, [routePreview, tourSteps, stops, plan, rawText]);
 
   const routeMarkers = useMemo(() => routePreview ? [
     { name: DEPOT_ADDRESS, kind: "Dépôt", coordinate: routePreview.depot.coordinate, geofenceRadiusMeters: routePreview.depot.geofenceRadiusMeters },

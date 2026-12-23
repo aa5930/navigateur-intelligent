@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import RouteMap from "@/components/RouteMap";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -18,6 +18,37 @@ type TrafficIncident = {
   coordinates?: [number, number][];
 };
 type GeofenceGeoJSON = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
+
+const NAVIGATION_PROGRESS_KEY = "trajet-navigation-progress-v1";
+
+function navigationSignature(steps: TourStep[]) {
+  return JSON.stringify(steps.map((step) => [step.id, step.kind, step.place]));
+}
+
+function readNavigationProgress(steps: TourStep[]) {
+  if (typeof window === "undefined" || steps.length === 0) return null;
+  try {
+    const raw = window.localStorage.getItem(NAVIGATION_PROGRESS_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (!saved || !Number.isFinite(saved.savedAt) || Date.now() - saved.savedAt > 24 * 60 * 60 * 1000 ||
+        saved.signature !== navigationSignature(steps) ||
+        typeof saved.active !== "boolean" ||
+        !Number.isInteger(saved.stepIndex) || saved.stepIndex < 0 || saved.stepIndex > steps.length ||
+        !saved.completedAt || typeof saved.completedAt !== "object") {
+      return null;
+    }
+    return {
+      active: saved.active,
+      stepIndex: saved.stepIndex as number,
+      completedAt: saved.completedAt as Record<string, string>,
+      dayFinished: saved.dayFinished === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 
 const DELIVERY_ZONE_RADIUS_METERS = 50;
 const LOADING_ZONE_RADIUS_METERS = 100;
@@ -186,14 +217,15 @@ export default function NavigationMode({
   onStepCompleted?: (stepIndex: number, step: TourStep, completedAt: string) => void;
   onActiveChange?: (active: boolean) => void;
 }) {
-  const [active, setActive] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const restoredProgress = useMemo(() => readNavigationProgress(steps), [steps]);
+  const [active, setActive] = useState(() => restoredProgress?.active ?? false);
+  const [expanded, setExpanded] = useState(() => restoredProgress?.active ?? false);
   const [position, setPosition] = useState<Position | null>(null);
   const [speedKmh, setSpeedKmh] = useState<number | null>(null);
   const [timerSpeedKmh, setTimerSpeedKmh] = useState<number | null>(null);
   const [movementStatus, setMovementStatus] = useState("À l’arrêt ou en attente du GPS");
-  const [stepIndex, setStepIndex] = useState(0);
-  const [completedAt, setCompletedAt] = useState<Record<string, string>>({});
+  const [stepIndex, setStepIndex] = useState(() => restoredProgress?.stepIndex ?? 0);
+  const [completedAt, setCompletedAt] = useState<Record<string, string>>(() => restoredProgress?.completedAt ?? {});
   const [error, setError] = useState("");
   const [locationStatus, setLocationStatus] = useState("GPS non démarré");
   const [trafficMonitorStatus, setTrafficMonitorStatus] = useState("Surveillance du trafic inactive");
@@ -220,12 +252,31 @@ export default function NavigationMode({
   const [gpsFixAt, setGpsFixAt] = useState<number | null>(null);
   const gpsFixAtRef = useRef<number | null>(null);
   const [insideDeliveryZone, setInsideDeliveryZone] = useState(false);
-  const [dayFinished, setDayFinished] = useState(false);
+  const [dayFinished, setDayFinished] = useState(() => restoredProgress?.dayFinished ?? false);
   const dayCompletionStarted = useRef(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerSource, setTimerSource] = useState<"gps" | null>(null);
   const [timerReady, setTimerReady] = useState(false);
   const timerStepId = useRef<string | null>(null);
+
+  useEffect(() => {
+    try {
+      if (!steps.length) {
+        window.localStorage.removeItem(NAVIGATION_PROGRESS_KEY);
+        return;
+      }
+      window.localStorage.setItem(NAVIGATION_PROGRESS_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        signature: navigationSignature(steps),
+        active,
+        stepIndex,
+        completedAt,
+        dayFinished,
+      }));
+    } catch {
+      // La navigation continue même si le stockage local est indisponible.
+    }
+  }, [steps, active, stepIndex, completedAt, dayFinished]);
 
   useEffect(() => {
     onActiveChange?.(active);
@@ -462,7 +513,38 @@ export default function NavigationMode({
       { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
     );
 
-    return () => navigator.geolocation.clearWatch(watchId);
+    const refreshGpsAfterResume = () => {
+      if (document.visibilityState !== "visible") {
+        // Les positions antérieures à la mise en veille ne doivent jamais alimenter
+        // le chronomètre ni la progression trafic après le retour.
+        latestPositionRef.current = null;
+        gpsFixAtRef.current = null;
+        setGpsFixAt(null);
+        setTimerSpeedKmh(null);
+        setInsideDeliveryZone(false);
+        setMovementStatus("En attente de la reprise GPS");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition((result) => {
+        const next = { latitude: result.coords.latitude, longitude: result.coords.longitude };
+        const fixTime = Date.now();
+        latestPositionRef.current = next;
+        gpsFixAtRef.current = fixTime;
+        setPosition(next);
+        setGpsFixAt(fixTime);
+        setGpsAccuracy(Number.isFinite(result.coords.accuracy) ? result.coords.accuracy : null);
+        onPositionChange(next);
+        setLocationStatus("GPS actualisé après reprise de l’application");
+      }, () => {
+        setLocationStatus("Reprise GPS en attente d’un nouveau signal…");
+      }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+    };
+    document.addEventListener("visibilitychange", refreshGpsAfterResume);
+
+    return () => {
+      document.removeEventListener("visibilitychange", refreshGpsAfterResume);
+      navigator.geolocation.clearWatch(watchId);
+    };
   }, [active, onPositionChange]);
 
 
@@ -743,12 +825,31 @@ export default function NavigationMode({
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible" || disposed) {
+        if (document.visibilityState === "hidden" && scheduledCheckTimeout !== undefined) {
+          window.clearTimeout(scheduledCheckTimeout);
+          scheduledCheckTimeout = undefined;
+          setTrafficNextCheckAt(null);
+          setTrafficMonitorStatus("Surveillance en pause · application en arrière-plan. Reprise au retour dans Trajet.");
+        }
+        return;
+      }
+      if (scheduledCheckTimeout !== undefined) window.clearTimeout(scheduledCheckTimeout);
+      scheduledCheckTimeout = undefined;
+      setTrafficNextCheckAt(null);
+      setTrafficMonitorStatus("Surveillance active · reprise du contrôle après retour dans l’application…");
+      void runTrafficCheck();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     // Premier contrôle après 10 secondes, sans chronomètre affiché.
     setTrafficNextCheckAt(null);
     scheduledCheckTimeout = window.setTimeout(runTrafficCheck, 10000);
 
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       if (scheduledCheckTimeout !== undefined) window.clearTimeout(scheduledCheckTimeout);
       trafficPollBusyRef.current = false;
     };
