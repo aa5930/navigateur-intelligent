@@ -276,22 +276,10 @@ export default function Home() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (mounted) setAuthStatus(session?.user ? "signed-in" : "signed-out");
     });
-    // Déconnexion locale lorsque l'utilisateur quitte réellement la page.
-    // pagehide est préférable à visibilitychange : changer d'onglet ne déconnecte pas.
-    const handlePageHide = () => {
-      void supabase.auth.signOut({ scope: "local" });
-    };
-    window.addEventListener("pagehide", handlePageHide);
-    // Sur une PWA iOS, pagehide n’est pas garanti à la fermeture depuis le sélecteur d’apps.
-    // visibilitychange est déclenché lorsque l’app passe réellement en arrière-plan.
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") handlePageHide();
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    // La session reste active lorsque la PWA passe en arrière-plan.
+    // Aucun signOut automatique sur pagehide ou visibilitychange.
     return () => {
       mounted = false;
-      window.removeEventListener("pagehide", handlePageHide);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
       subscription.unsubscribe();
     };
   }, []);
