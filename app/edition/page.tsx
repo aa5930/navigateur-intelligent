@@ -94,11 +94,8 @@ export default function PointEditorPage() {
     if(!response.ok) { setLoggedIn(false); setMessage(result.error??"Activation refusée."); return; }
     setActivationCode(""); setLoggedIn(true); setMessage("Cet appareil est maintenant autorisé comme administrateur.");
   }
-  async function signOut() {
-    const {data}=await supabase?.auth.getSession() ?? {data:{session:null}};
-    const accessToken=data.session?.access_token;
-    if(accessToken) await fetch("/api/admin-device/session",{method:"DELETE",headers:{Authorization:"Bearer "+accessToken}});
-    setLoggedIn(false); setPoints([]); setSelectedId(""); setMessage("Accès administrateur retiré de cet appareil.");
+  function signOut() {
+    setLoggedIn(false); setPoints([]); setSelectedId(""); setMessage("Mode édition masqué. Cet appareil reste enregistré comme administrateur.");
   }
   function choosePoint(point:MapPoint) { setSelectedId(point.id); setIsNew(false); setMessage(""); }
   function chooseRecentPoint(point:Draft) {
@@ -148,7 +145,7 @@ export default function PointEditorPage() {
       <label>Nom de l'appareil<input value={deviceName} onChange={event=>setDeviceName(event.target.value)} placeholder="iPhone administrateur" required /></label>
       <label>Clé d'activation unique<input type="password" autoComplete="off" value={activationCode} onChange={event=>setActivationCode(event.target.value)} placeholder="Saisis la clé reçue" required /></label>
       <button className="point-editor-primary" type="submit">Enregistrer cet appareil</button>{message&&<p className="point-editor-message" role="status">{message}</p>}
-    </form> : <><div className="point-editor-session"><span>Connecté : <strong>{username}</strong></span><button className="point-editor-secondary" onClick={signOut}>Se déconnecter</button></div>
+    </form> : <><div className="point-editor-session"><span>Appareil autorisé : <strong>{deviceName}</strong></span><button className="point-editor-secondary" onClick={signOut}>Masquer l’édition</button></div>
       <section className="point-editor-panel" aria-live="polite"><div className="point-editor-form-heading"><h2>Contrôle des points GPS</h2><button className="point-editor-secondary" onClick={loadPoints}>Relire la base</button></div><p>Comparaison entre les valeurs enregistrées et celles mémorisées lors du dernier aperçu de trajet sur cet appareil.</p>{auditRows.map(({point,status,detail})=><div key={point.id} className="point-editor-item"><span><strong>{point.name} · {point.kind}</strong><small>Base : {point.latitude}, {point.longitude} · rayon {point.radius_m} m</small><small>{detail}</small></span><strong>{status==="ok"?"Conforme":status==="mismatch"?"Écart":"À vérifier"}</strong></div>)}</section>
       <div className="point-editor-layout">
         <aside className="point-editor-panel point-editor-list"><div className="point-editor-list-heading"><h2>Points enregistrés</h2><button className="point-editor-secondary" onClick={newPoint}>+ Nouveau</button></div>
