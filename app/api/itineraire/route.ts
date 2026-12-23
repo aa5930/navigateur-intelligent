@@ -7,6 +7,17 @@ type InputStop = { kind?: string; place: string };
 
 const DEPOT = "87 Rue du Vieux Mesnil, 59330 Boussières-sur-Sambre, France";
 
+function distanceBetweenCoordinates(a: [number, number], b: [number, number]) {
+  const radians = (value: number) => value * Math.PI / 180;
+  const latitudeDelta = radians(b[1] - a[1]);
+  const longitudeDelta = radians(b[0] - a[0]);
+  const firstLatitude = radians(a[1]);
+  const secondLatitude = radians(b[1]);
+  const haversine = Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(firstLatitude) * Math.cos(secondLatitude) * Math.sin(longitudeDelta / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(Math.max(0, 1 - haversine)));
+}
+
 type GeofenceGeoJSON = { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
 
 type GeocodeResult = {
@@ -442,6 +453,24 @@ export async function POST(request: Request) {
       if (found.geofenceGeoJSON) geofenceGeometryCache.set(cacheKey, found.geofenceGeoJSON);
     }
 
+    // Garde-fou : tous les lieux de cette application sont dans le nord de la France
+    // et les régions voisines. Un résultat de géocodage aberrant ne doit jamais
+    // produire une tournée de dizaines de milliers de kilomètres.
+    const depotCoordinate = coordinates[0];
+    for (let index = 0; index < coordinates.length; index++) {
+      const coordinate = coordinates[index];
+      if (!Number.isFinite(coordinate[0]) || !Number.isFinite(coordinate[1]) ||
+          coordinate[0] < -180 || coordinate[0] > 180 || coordinate[1] < -90 || coordinate[1] > 90) {
+        throw new Error("Le point GPS de l’étape " + (index === 0 ? "du dépôt" : names[index]) + " est invalide. Vérifie son emplacement dans les points GPS administrateur.");
+      }
+      if (distanceBetweenCoordinates(depotCoordinate, coordinate) > 450000) {
+        throw new Error("Le point GPS de « " + (index === 0 ? "dépôt" : names[index]) + " » est anormalement éloigné du dépôt. Vérifie ce point GPS avant de calculer la tournée.");
+      }
+    }
+    const directDistanceMeters = coordinates.slice(1).reduce(
+      (total, coordinate, index) => total + distanceBetweenCoordinates(coordinates[index], coordinate), 0,
+    );
+
     const coordString = coordinates.map(([lon, lat]) => lon + "," + lat).join(";");
     const routeUrl = "https://router.project-osrm.org/route/v1/driving/" + coordString + "?overview=full&geometries=geojson&steps=false";
     let routeResponse: Response | null = null;
@@ -468,8 +497,21 @@ export async function POST(request: Request) {
     }
     const routeData = await routeResponse.json();
     const route = routeData?.routes?.[0];
-    if (!route || !route.geometry?.coordinates) {
+    if (!route || !Array.isArray(route.geometry?.coordinates) || route.geometry.coordinates.length < 2) {
       throw new Error("Aucun itinéraire routier trouvé entre ces étapes.");
+    }
+    const routeDistanceMeters = Number(route.distance);
+    const routeDurationSeconds = Number(route.duration);
+    const maximumPlausibleDistanceMeters = Math.min(3000000, Math.max(100000, directDistanceMeters * 8 + 75000));
+    if (!Number.isFinite(routeDistanceMeters) || routeDistanceMeters <= 0 ||
+        routeDistanceMeters > maximumPlausibleDistanceMeters || !Number.isFinite(routeDurationSeconds) || routeDurationSeconds <= 0) {
+      throw new Error("Le calculateur a renvoyé une distance incohérente. Aucun kilométrage n’a été affiché. Vérifie les points GPS des étapes et relance le calcul.");
+    }
+    const routeCoordinates = route.geometry.coordinates as [number, number][];
+    if (routeCoordinates.some((point) => !Array.isArray(point) || point.length < 2 ||
+      !Number.isFinite(Number(point[0])) || !Number.isFinite(Number(point[1])) ||
+      Math.abs(Number(point[0])) > 180 || Math.abs(Number(point[1])) > 90)) {
+      throw new Error("Le tracé GPS reçu est invalide. Le parcours n’a pas été enregistré.");
     }
 
     const speedLimitInfo = await readRouteSpeedLimits(route.geometry.coordinates as [number, number][]);
@@ -488,12 +530,12 @@ export async function POST(request: Request) {
         geofenceGeoJSON: geofenceGeometries[index + 1] ?? null,
       })),
       geometry: route.geometry.coordinates,
-      distanceKm: Math.round(route.distance / 100) / 10,
+      distanceKm: Math.round(routeDistanceMeters / 100) / 10,
       // Estimation adaptée à un camion : la vitesse de référence ne dépasse jamais 90 km/h.
       // On conserve la durée OSRM lorsqu'elle est plus longue (routes lentes / traversées urbaines).
       durationMinutes: Math.round(Math.max(
         route.duration,
-        route.distance / (90 / 3.6),
+        routeDistanceMeters / (90 / 3.6),
       ) / 60),
       source: "OpenStreetMap / OSRM",
       note: "Aperçu routier indicatif, sans données de trafic en temps réel. Pour certains sites sans adresse précise référencée, le repère correspond à la commune et doit être vérifié avant le départ.",
