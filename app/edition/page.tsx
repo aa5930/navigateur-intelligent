@@ -13,8 +13,8 @@ const DEFAULT_POINT = { latitude:50.2, longitude:3.8, radius_m:100 };
 
 export default function PointEditorPage() {
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
-  const [username,setUsername] = useState("");
-  const [password,setPassword] = useState("");
+  const [activationCode,setActivationCode] = useState("");
+  const [deviceName,setDeviceName] = useState("iPhone administrateur");
   const [loggedIn,setLoggedIn] = useState(false);
   const [points,setPoints] = useState<MapPoint[]>([]);
   const [recentPoints,setRecentPoints] = useState<Draft[]>([]);
@@ -33,15 +33,18 @@ export default function PointEditorPage() {
     const sameRadius = Number(routePoint.radius_m) === Number(point.radius_m);
     return { point, status: samePosition && sameRadius ? "ok" as const : "mismatch" as const, detail: !samePosition && !sameRadius ? "Coordonnées et rayon différents de la dernière tournée." : !samePosition ? "Coordonnées différentes de la dernière tournée." : "Rayon différent de la dernière tournée." };
   });
-  const authArgs = {p_username:username,p_password:password};
 
   const loadPoints = useCallback(async () => {
     if(!supabase || !loggedIn) return;
     setLoading(true);
-    const {data,error} = await supabase.rpc("admin_list_map_points",authArgs);
-    if(error) setMessage("Chargement impossible : "+error.message);
+    const sessionResult = await supabase.auth.getSession();
+    const accessToken = sessionResult.data.session?.access_token;
+    if (!accessToken) { setLoggedIn(false); setMessage("Session Trajet expirée. Reconnecte-toi."); setLoading(false); return; }
+    const response = await fetch("/api/admin-device/points", { headers: { Authorization: "Bearer " + accessToken }, cache: "no-store" });
+    const result = await response.json();
+    if(!response.ok) setMessage("Chargement impossible : "+(result.error ?? "accès refusé"));
     else {
-      const rows=(data??[]) as MapPoint[];
+      const rows=(result.points??[]) as MapPoint[];
       setPoints(rows);
       if(rows.length) {
         setSelectedId(current=>rows.some(point=>point.id===current)?current:rows[0].id);
@@ -49,7 +52,7 @@ export default function PointEditorPage() {
       } else { setSelectedId(""); setIsNew(true); }
     }
     setLoading(false);
-  },[supabase,loggedIn,username,password]);
+  },[supabase,loggedIn]);
 
   useEffect(()=>{
     try {
@@ -60,6 +63,20 @@ export default function PointEditorPage() {
       }
     } catch { setRecentPoints([]); }
   },[]);
+  useEffect(()=>{
+    let cancelled=false;
+    async function checkRegisteredDevice(){
+      if(!supabase) return;
+      const {data}=await supabase.auth.getSession();
+      const accessToken=data.session?.access_token;
+      if(!accessToken) return;
+      const response=await fetch("/api/admin-device/session",{headers:{Authorization:"Bearer "+accessToken},cache:"no-store"});
+      const result=await response.json();
+      if(!cancelled && result.authorized===true) setLoggedIn(true);
+    }
+    void checkRegisteredDevice();
+    return ()=>{cancelled=true;};
+  },[supabase]);
   useEffect(()=>{ if(loggedIn) void loadPoints(); },[loggedIn,loadPoints]);
   useEffect(()=>{
     if(selected && !isNew) setDraft({name:selected.name,kind:selected.kind,latitude:selected.latitude,longitude:selected.longitude,radius_m:selected.radius_m});
@@ -68,12 +85,21 @@ export default function PointEditorPage() {
   async function signIn(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if(!supabase) return;
-    setMessage("Vérification des identifiants…");
-    const {data,error}=await supabase.rpc("admin_login",{p_username:username,p_password:password});
-    if(error || data!==true) { setLoggedIn(false); setMessage("Identifiant ou mot de passe incorrect."); return; }
-    setLoggedIn(true); setMessage("Connexion réussie.");
+    const {data}=await supabase.auth.getSession();
+    const accessToken=data.session?.access_token;
+    if(!accessToken) { setMessage("Connecte-toi d'abord à Trajet avec ton compte habituel."); return; }
+    setMessage("Vérification de la clé d'activation…");
+    const response=await fetch("/api/admin-device/enroll",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({activationCode:activationCode.trim().toLowerCase(),deviceName})});
+    const result=await response.json();
+    if(!response.ok) { setLoggedIn(false); setMessage(result.error??"Activation refusée."); return; }
+    setActivationCode(""); setLoggedIn(true); setMessage("Cet appareil est maintenant autorisé comme administrateur.");
   }
-  async function signOut() { setLoggedIn(false); setPassword(""); setUsername(""); setPoints([]); setSelectedId(""); setMessage("Déconnecté."); }
+  async function signOut() {
+    const {data}=await supabase?.auth.getSession() ?? {data:{session:null}};
+    const accessToken=data.session?.access_token;
+    if(accessToken) await fetch("/api/admin-device/session",{method:"DELETE",headers:{Authorization:"Bearer "+accessToken}});
+    setLoggedIn(false); setPoints([]); setSelectedId(""); setMessage("Accès administrateur retiré de cet appareil.");
+  }
   function choosePoint(point:MapPoint) { setSelectedId(point.id); setIsNew(false); setMessage(""); }
   function chooseRecentPoint(point:Draft) {
     const saved=points.find(item=>item.kind===point.kind && item.name===point.name);
@@ -90,10 +116,14 @@ export default function PointEditorPage() {
     if(!Number.isFinite(draft.latitude)||!Number.isFinite(draft.longitude)||draft.latitude < -90||draft.latitude>90||draft.longitude < -180||draft.longitude>180) { setMessage("Coordonnées GPS invalides."); return; }
     if(!Number.isInteger(draft.radius_m)||draft.radius_m<10||draft.radius_m>20000) { setMessage("Le rayon doit être compris entre 10 et 20 000 mètres."); return; }
     setSaving(true); setMessage("");
-    const {data,error}=await supabase.rpc("admin_upsert_map_point",{...authArgs,p_id:isNew?null:selectedId,p_name:draft.name.trim(),p_kind:draft.kind,p_latitude:Number(draft.latitude),p_longitude:Number(draft.longitude),p_radius_m:Number(draft.radius_m)});
-    if(error) setMessage("Enregistrement refusé : "+error.message);
+    const {data:sessionData}=await supabase.auth.getSession();
+    const accessToken=sessionData.session?.access_token;
+    if(!accessToken) { setMessage("Session Trajet expirée."); setSaving(false); return; }
+    const response=await fetch("/api/admin-device/points",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({id:isNew?null:selectedId,name:draft.name.trim(),kind:draft.kind,latitude:Number(draft.latitude),longitude:Number(draft.longitude),radius_m:Number(draft.radius_m)})});
+    const result=await response.json();
+    if(!response.ok) setMessage("Enregistrement refusé : "+(result.error??"accès refusé"));
     else {
-      const point=data as MapPoint;
+      const point=result.point as MapPoint;
       setPoints(current=>[...current.filter(item=>item.id!==point.id && !(item.kind===point.kind&&item.name===point.name)),point].sort((a,b)=>a.kind.localeCompare(b.kind,"fr")||a.name.localeCompare(b.name,"fr")));
       setSelectedId(point.id); setIsNew(false); setMessage("Point enregistré. Les prochains itinéraires utiliseront ces coordonnées et ce rayon.");
     }
@@ -101,8 +131,12 @@ export default function PointEditorPage() {
   }
   async function deletePoint() {
     if(!supabase||!selected||!window.confirm("Supprimer définitivement ce point enregistré ?")) return;
-    const {data,error}=await supabase.rpc("admin_delete_map_point",{...authArgs,p_id:selected.id});
-    if(error||data!==true) setMessage("Suppression impossible : "+(error?.message??"point introuvable"));
+    const {data:sessionData}=await supabase.auth.getSession();
+    const accessToken=sessionData.session?.access_token;
+    if(!accessToken) { setMessage("Session Trajet expirée."); return; }
+    const response=await fetch("/api/admin-device/points",{method:"DELETE",headers:{"Content-Type":"application/json",Authorization:"Bearer "+accessToken},body:JSON.stringify({id:selected.id})});
+    const result=await response.json();
+    if(!response.ok) setMessage("Suppression impossible : "+(result.error??"point introuvable"));
     else { setPoints(current=>current.filter(point=>point.id!==selected.id)); setSelectedId(""); setIsNew(true); setDraft({name:"",kind:"Chargement",...DEFAULT_POINT}); setMessage("Point supprimé. Le géocodage standard sera utilisé à nouveau."); }
   }
 
@@ -110,10 +144,10 @@ export default function PointEditorPage() {
     <header className="point-editor-header"><Link href="/" className="point-editor-back">← Retour à Trajet</Link><span className="point-editor-badge">MODE ADMINISTRATEUR</span></header>
     <section className="point-editor-intro"><p>OUTIL DE CORRECTION GPS</p><h1>Édition des points</h1><span>Corrige les entrées de chargement, le dépôt et les repères des lieux. Les modifications sont sauvegardées et réutilisées lors des prochains calculs.</span></section>
     {!supabase ? <section className="point-editor-panel">La connexion à la base Supabase n'est pas configurée.</section> : !loggedIn ? <form className="point-editor-panel point-editor-login" onSubmit={signIn}>
-      <h2>Connexion administrateur</h2><p>Connecte-toi avec ton identifiant et ton mot de passe.</p>
-      <label>Identifiant<input autoComplete="username" value={username} onChange={event=>setUsername(event.target.value)} placeholder="Identifiant" required /></label>
-      <label>Mot de passe<input type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)} placeholder="Mot de passe" required /></label>
-      <button className="point-editor-primary" type="submit">Se connecter</button>{message&&<p className="point-editor-message" role="status">{message}</p>}
+      <h2>Enregistrer cet appareil administrateur</h2><p>Cette activation à usage unique associe uniquement ce navigateur à l'accès administrateur. Connecte-toi d'abord à Trajet avec ton compte habituel.</p>
+      <label>Nom de l'appareil<input value={deviceName} onChange={event=>setDeviceName(event.target.value)} placeholder="iPhone administrateur" required /></label>
+      <label>Clé d'activation unique<input type="password" autoComplete="off" value={activationCode} onChange={event=>setActivationCode(event.target.value)} placeholder="Saisis la clé reçue" required /></label>
+      <button className="point-editor-primary" type="submit">Enregistrer cet appareil</button>{message&&<p className="point-editor-message" role="status">{message}</p>}
     </form> : <><div className="point-editor-session"><span>Connecté : <strong>{username}</strong></span><button className="point-editor-secondary" onClick={signOut}>Se déconnecter</button></div>
       <section className="point-editor-panel" aria-live="polite"><div className="point-editor-form-heading"><h2>Contrôle des points GPS</h2><button className="point-editor-secondary" onClick={loadPoints}>Relire la base</button></div><p>Comparaison entre les valeurs enregistrées et celles mémorisées lors du dernier aperçu de trajet sur cet appareil.</p>{auditRows.map(({point,status,detail})=><div key={point.id} className="point-editor-item"><span><strong>{point.name} · {point.kind}</strong><small>Base : {point.latitude}, {point.longitude} · rayon {point.radius_m} m</small><small>{detail}</small></span><strong>{status==="ok"?"Conforme":status==="mismatch"?"Écart":"À vérifier"}</strong></div>)}</section>
       <div className="point-editor-layout">
