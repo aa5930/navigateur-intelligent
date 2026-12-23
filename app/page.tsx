@@ -148,7 +148,7 @@ function simplifyTrafficGeometry(
 
 function normalizePlace(value: string): string {
   const clean = value.replace(/[().,;]+$/g, "").trim();
-  if (/^(st[\s-]*amand|saint[\s-]*amand)$/i.test(clean)) return "Saint-Amand";
+  if (/^(st[\s-]*amand|saint[\s-]*amand)$/i.test(clean)) return "BHS Saint-Amand — secteur du Moulin Blanc, 59230 Saint-Amand-les-Eaux";
   if (/^(feignies|feny|feni|feigni)$/i.test(clean)) return "Feignies";
   if (/^(limont[\s-]*fontaine|cbs|carri[eè]re de limont[\s-]*fontaine)$/i.test(clean)) return "Carrière de Limont-Fontaine";
   if (/^(dompierre|carrière de dompierre)$/i.test(clean)) return "Carrière de Dompierre";
