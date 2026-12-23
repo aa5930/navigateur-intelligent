@@ -14,6 +14,9 @@ const DEFAULT_POINT = { latitude:50.2, longitude:3.8, radius_m:100 };
 export default function PointEditorPage() {
   const supabase = useMemo(() => getSupabaseBrowserClient(), []);
   const [activationCode,setActivationCode] = useState("");
+  const [bootstrapCode,setBootstrapCode] = useState("");
+  const [generatingKey,setGeneratingKey] = useState(false);
+  const [keyGenerated,setKeyGenerated] = useState(false);
   const [deviceName,setDeviceName] = useState("iPhone administrateur");
   const [loggedIn,setLoggedIn] = useState(false);
   const [points,setPoints] = useState<MapPoint[]>([]);
@@ -82,6 +85,53 @@ export default function PointEditorPage() {
     if(selected && !isNew) setDraft({name:selected.name,kind:selected.kind,latitude:selected.latitude,longitude:selected.longitude,radius_m:selected.radius_m});
   },[selectedId,selected?.updated_at,isNew]);
 
+  async function generateActivationKey() {
+    if (!supabase) return;
+    const currentCode = bootstrapCode.trim().toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(currentCode)) {
+      setMessage("Saisis d'abord la clé initiale à usage unique fournie précédemment.");
+      return;
+    }
+    const { data } = await supabase.auth.getSession();
+    const accessToken = data.session?.access_token;
+    if (!accessToken) {
+      setMessage("Connecte-toi d'abord à Trajet avec ton compte habituel.");
+      return;
+    }
+    setGeneratingKey(true);
+    setMessage("Génération de ta nouvelle clé sécurisée…");
+    try {
+      const response = await fetch("/api/admin-device/generate-key", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
+        body: JSON.stringify({ currentCode }),
+        cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.activationCode !== "string") {
+        setMessage(result.error ?? "Impossible de générer la clé.");
+      } else {
+        setActivationCode(result.activationCode);
+        setKeyGenerated(true);
+        setBootstrapCode("");
+        setMessage("Clé générée. Copie-la et conserve-la jusqu'à l'enregistrement de cet iPhone.");
+      }
+    } catch {
+      setMessage("Erreur réseau pendant la génération. Réessaie.");
+    } finally {
+      setGeneratingKey(false);
+    }
+  }
+
+  async function copyActivationKey() {
+    try {
+      await navigator.clipboard.writeText(activationCode);
+      setMessage("Clé copiée. Garde-la privée et utilise-la pour enregistrer cet iPhone.");
+    } catch {
+      setMessage("La copie automatique est indisponible. Sélectionne la clé affichée puis copie-la.");
+    }
+  }
+
   async function signIn(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if(!supabase) return;
@@ -140,12 +190,21 @@ export default function PointEditorPage() {
   return <main className="point-editor-shell">
     <header className="point-editor-header"><Link href="/" className="point-editor-back">← Retour à Trajet</Link><span className="point-editor-badge">MODE ADMINISTRATEUR</span></header>
     <section className="point-editor-intro"><p>OUTIL DE CORRECTION GPS</p><h1>Édition des points</h1><span>Corrige les entrées de chargement, le dépôt et les repères des lieux. Les modifications sont sauvegardées et réutilisées lors des prochains calculs.</span></section>
-    {!supabase ? <section className="point-editor-panel">La connexion à la base Supabase n'est pas configurée.</section> : !loggedIn ? <form className="point-editor-panel point-editor-login" onSubmit={signIn}>
-      <h2>Enregistrer cet appareil administrateur</h2><p>Cette activation à usage unique associe uniquement ce navigateur à l'accès administrateur. Connecte-toi d'abord à Trajet avec ton compte habituel.</p>
-      <label>Nom de l'appareil<input value={deviceName} onChange={event=>setDeviceName(event.target.value)} placeholder="iPhone administrateur" required /></label>
-      <label>Clé d'activation unique<input type="password" autoComplete="off" value={activationCode} onChange={event=>setActivationCode(event.target.value)} placeholder="Saisis la clé reçue" required /></label>
-      <button className="point-editor-primary" type="submit">Enregistrer cet appareil</button>{message&&<p className="point-editor-message" role="status">{message}</p>}
-    </form> : <><div className="point-editor-session"><span>Appareil autorisé : <strong>{deviceName}</strong></span><button className="point-editor-secondary" onClick={signOut}>Masquer l’édition</button></div>
+    {!supabase ? <section className="point-editor-panel">La connexion à la base Supabase n'est pas configurée.</section> : !loggedIn ? <div className="point-editor-panel point-editor-login">
+      <h2>Générer une clé d'activation</h2>
+      <p>Connecte-toi d'abord à Trajet. Pour protéger la toute première génération, saisis la clé initiale à usage unique qui t'a été communiquée précédemment. Elle sera remplacée par une nouvelle clé créée aléatoirement par le serveur.</p>
+      <label>Clé initiale<input type="password" autoComplete="off" value={bootstrapCode} onChange={event=>setBootstrapCode(event.target.value)} placeholder="Clé initiale à usage unique" /></label>
+      <button className="point-editor-primary" type="button" onClick={generateActivationKey} disabled={generatingKey || !bootstrapCode.trim()}>{generatingKey ? "Génération…" : "Générer une nouvelle clé"}</button>
+      {keyGenerated && <><label>Ta nouvelle clé d'activation<input type="text" readOnly value={activationCode} autoComplete="off" /></label><button className="point-editor-secondary" type="button" onClick={copyActivationKey}>Copier la clé</button></>}
+      <form onSubmit={signIn}>
+        <h2>Enregistrer cet appareil administrateur</h2>
+        <p>La clé générée ne peut être utilisée qu'une seule fois. Elle associera ce navigateur à l'accès administrateur.</p>
+        <label>Nom de l'appareil<input value={deviceName} onChange={event=>setDeviceName(event.target.value)} placeholder="iPhone administrateur" required /></label>
+        {!keyGenerated && <label>Clé d'activation unique<input type="password" autoComplete="off" value={activationCode} onChange={event=>setActivationCode(event.target.value)} placeholder="Saisis une clé d'activation" required /></label>}
+        <button className="point-editor-primary" type="submit" disabled={!activationCode.trim()}>Enregistrer cet appareil</button>
+      </form>
+      {message&&<p className="point-editor-message" role="status">{message}</p>}
+    </div> : <><div className="point-editor-session"><span>Appareil autorisé : <strong>{deviceName}</strong></span><button className="point-editor-secondary" onClick={signOut}>Masquer l’édition</button></div>
       <section className="point-editor-panel" aria-live="polite"><div className="point-editor-form-heading"><h2>Contrôle des points GPS</h2><button className="point-editor-secondary" onClick={loadPoints}>Relire la base</button></div><p>Comparaison entre les valeurs enregistrées et celles mémorisées lors du dernier aperçu de trajet sur cet appareil.</p>{auditRows.map(({point,status,detail})=><div key={point.id} className="point-editor-item"><span><strong>{point.name} · {point.kind}</strong><small>Base : {point.latitude}, {point.longitude} · rayon {point.radius_m} m</small><small>{detail}</small></span><strong>{status==="ok"?"Conforme":status==="mismatch"?"Écart":"À vérifier"}</strong></div>)}</section>
       <div className="point-editor-layout">
         <aside className="point-editor-panel point-editor-list"><div className="point-editor-list-heading"><h2>Points enregistrés</h2><button className="point-editor-secondary" onClick={newPoint}>+ Nouveau</button></div>
