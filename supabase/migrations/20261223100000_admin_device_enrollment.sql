@@ -43,14 +43,14 @@ end; $$;
 create or replace function public.admin_device_check(p_token text)
 returns boolean language plpgsql security definer set search_path to 'public','extensions'
 as $$
-declare ok boolean;
+declare affected bigint;
 begin
   if auth.uid() is null or p_token is null or length(p_token)>200 then return false; end if;
   update public.admin_devices set last_used_at=now()
     where token_hash=encode(extensions.digest(convert_to(p_token,'UTF8'),'sha256'),'hex')
       and user_id=auth.uid() and revoked_at is null;
-  get diagnostics ok = row_count;
-  return ok;
+  get diagnostics affected = row_count;
+  return affected > 0;
 end; $$;
 
 create or replace function public.admin_device_list_map_points(p_token text)
